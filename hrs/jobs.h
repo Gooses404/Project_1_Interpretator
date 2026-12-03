@@ -25,6 +25,7 @@ typedef struct JobProcessArr{
 }JobProcessArr;
 
 typedef struct Job{
+    int id;
     pid_t pgid;
     JobProcessArr* processes;
     ProccesState state;
@@ -43,11 +44,13 @@ Job *Resize_Job_Array(int size);
 
 void free_jobs_array();
 /////////////////////////
-JobArr* AddJob(pid_t pgit, pid_t *pr_pids , int pr_count, char* command);
-JobArr* RemoveJob(int id);
+JobArr* AddJob(pid_t pgit, pid_t *pr_pids , int pr_count, char* command, int *id);
+int RemoveJob(int id);
 ///////////////////////
 JobProcessArr *CreateJobProcessArray();
 JobProcessArr *AddJobProcess(JobProcessArr *arr , pid_t pid);
+
+void print_jobs();
 
 JobProcess *Resize_JobProcess_Array(JobProcessArr *arr,int size);
 JobProcess * CreateJobProcess(pid_t pid);

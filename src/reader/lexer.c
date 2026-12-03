@@ -223,6 +223,10 @@ TokenArray* tokenize(char **text_of_input_ptr){
         tmp_text = read_input(0);
         free_tokens(array); 
         if(!tmp_text){ //EOF
+            if(sigint_flag){ //если через ctrl-c то чистим всю комманду
+                sigint_flag = 0 ;
+                return NULL;
+            }
             errno = 2;
             config.shell_status = 2;
             if(config.interactive){
@@ -247,6 +251,10 @@ TokenArray* tokenize(char **text_of_input_ptr){
             free_tokens(array);
             tmp_text = read_input(0);
             if(!tmp_text){ //EOF
+                if(sigint_flag){ //если через ctrl-c то чистим всю комманду
+                    sigint_flag = 0 ;
+                    return NULL;
+                }
                 errno = 2;
                 config.shell_status = 2;
                 write(STDERR_FILENO,"mysh: lexer: unexpected EOF\n",strlen("mysh: lexer: unexpected EOF\n"));
@@ -528,7 +536,11 @@ TokenArray* lexer_restart(TokenArray* old_head){
             text_of_input = read_input(0);
         
         if (text_of_input == NULL) {
-            errno = 2;
+            if(sigint_flag){ //если через ctrl-c то чистим всю комманду
+                free(old_head);
+                sigint_flag = 0;
+                return NULL;
+                }
             config.shell_status = 2;
             //free_tokens(old_head);
             write(STDERR_FILENO,"mysh: lexer: unexpected EOF\n",strlen("mysh: lexer: unexpected EOF\n"));

@@ -31,11 +31,16 @@ char* read_input(int fd){
         }
         
         if(res == -1 ){
-            if (errno == EINTR) {
+            if (errno == EINTR ) {
+                if(sigint_flag){ //если через ctrl-c то чистим всю комманду и выходим 
+                    free(text_of_input);
+                    //sigint_flag = 0 ;
+                    write(STDOUT_FILENO,"\n",1);
+                    return NULL;
+                }
                 continue; // Прерывание сигналом 
             }
             free(text_of_input);
-           // free(buf);
             return NULL;
 
         }
@@ -51,7 +56,7 @@ char* read_input(int fd){
         // buf pos всегда на следующем к концу цикла
         while(buf_pos < res){
             // проверка размера
-            if(bytes_read >= size_of_text_of_input - 3){
+            if(bytes_read >= size_of_text_of_input - 3){ // /\n\0
                 size_of_text_of_input *= 2;
                 text_of_input = Resize_char(text_of_input, size_of_text_of_input);
             }
@@ -99,3 +104,14 @@ void reader_test_mode() {
 // void myth_print_error(int errnum){
 //     fprintf(stderr, "mysh: executor: Unknown AST node type: %d\n");
 //}
+// расшифровка возврата
+int decode_status(int raw_status){
+    if (WIFEXITED(raw_status)) {
+        return WEXITSTATUS(raw_status);
+    } else if (WIFSIGNALED(raw_status)) {
+        return 128 + WTERMSIG(raw_status);
+    } else if (WIFSTOPPED(raw_status)) {
+        return 128 + WSTOPSIG(raw_status);
+    }
+    return 1;
+}

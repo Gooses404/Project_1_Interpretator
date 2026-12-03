@@ -15,15 +15,22 @@ typedef struct {
     bool interactive;       
     bool dump_tokens;         
     bool dump_ast;    
+    int tty;
     int shell_status;
     int last_status;
     const char *command_str;
 } ShellConfig;
 extern ShellConfig config;
+
+extern volatile sig_atomic_t sigint_flag; 
+extern volatile sig_atomic_t wait_flag; 
+
+
 #define SIZE_OF_BUF 16
 #define SIZE_OF_TEXT_OF_INPUT 100
 
-#define PATH_MAX 256
+#define PATH_MAX 4096 
+int decode_status(int raw_status);
 
 
 char* Resize_char(char* input, int size);

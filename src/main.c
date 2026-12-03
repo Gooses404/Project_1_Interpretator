@@ -10,7 +10,13 @@
 ShellConfig config = { .interactive = true, .dump_tokens = false, .dump_ast = false, .command_str = NULL };     
 int main(int argc, char* argv[]) {
     char dir[PATH_MAX];
-    config.interactive = isatty(STDIN_FILENO);
+    if(isatty(STDIN_FILENO)){
+        config.interactive = true; // в дальнейшем не будем вызывать проверку при tcsetpgrp
+        config.tty = STDIN_FILENO;
+    }else{
+        config.interactive = false;     
+        config.tty = -1;
+    }
     config.dump_tokens = false;
     config.dump_ast = false;
     config.shell_status = 0;
@@ -30,16 +36,17 @@ int main(int argc, char* argv[]) {
     char *text_of_input ;
     int res;
 
-    while(1){    // global loop for reading input
+    init_shell_signals();
+    while(1){    
+        if(wait_flag)
+            child_catcher();
+        
         if(config.interactive){
-            write(STDOUT_FILENO,"myth:",5);
+            write(STDOUT_FILENO,"mysh",4);
             if (getcwd(dir, sizeof(dir)) != NULL) {
                 write(STDOUT_FILENO,dir, strlen(dir));
-                write(STDOUT_FILENO,"$ ", 2);
-            }else {
-                return 1;
             }
-
+            write(STDOUT_FILENO,"$ ", 2);
         }
         config.shell_status = 0;
         if(config.command_str){
@@ -49,7 +56,10 @@ int main(int argc, char* argv[]) {
         }
 
         if (text_of_input == NULL) {
-            config.last_status = 2;
+            if(sigint_flag){ //если через ctrl-c то ввод нк закончился
+                sigint_flag = 0;
+                continue;
+            }
             exit(config.last_status);                    // EOF \Ctrl-D         
         }
         head = tokenize(&text_of_input);
@@ -60,11 +70,19 @@ int main(int argc, char* argv[]) {
             if(config.interactive){
                 continue;
             }
-            if(config.shell_status == 2)
-                exit(2);
+            //free_jobs_array();
+            exit(2);
         }
         if(config.dump_tokens){
             print_tokens(head);
+            if(!config.dump_ast){ //если есть dump ast то продожаем
+                free_tokens(head);
+                if(config.command_str == NULL){ //значит без флага -c
+                    continue; //без exec по тз
+                }else{
+                    return 0;
+                }
+            }
         }
 
         root = parse_tokens(head);
@@ -75,18 +93,24 @@ int main(int argc, char* argv[]) {
             
             if(config.shell_status == 2)
                 exit(2);
+            return 1;
         }
         if(config.dump_ast){
             print_ast(root, 0);
-            //continue; //без exec по тз
+            free_ast(root);
+            if(config.command_str == NULL){ //значит без флага -c
+                continue; //без exec по тз
+            }else{
+                return 0;
+            }
         }
         res = executer(root);
         free_ast(root);
         
-        if(config.shell_status == 3)
+        if(config.shell_status == 3){
             exit(3);
-        
-            config.last_status = res;
+        }
+        config.last_status = res;
         
         if(config.command_str){
             return config.last_status;    

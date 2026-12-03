@@ -2,18 +2,24 @@
 #ifndef EXECUTOR_H
 #define EXECUTOR_H
 #include "ast.h"
+#include "jobs.h"
+#include "signals.h"
 #include "commands.h"
 
 #define SIZE_OF_PIPES 2
 
 int executer(ASTNode *ast);
-int execute_command(ASTNode *ast, bool is_bg);
-int execute_node(ASTNode *ast, bool is_bg);
-int execute_subshell(ASTNode *ast, bool is_bg);
+int execute_node(ASTNode *ast, bool is_bg ,bool is_in_pipeline);
+int execute_command(ASTNode *ast, bool is_bg, bool is_in_pipeline);
+int execute_subshell(ASTNode *ast, bool is_bg, bool is_in_pipeline);
 int execute_pipeline(ASTNode *ast,bool is_bg);
 int redirect(ASTNode *ast);
 
-int return_std(ASTNode* ast);
+bool is_buildin(const char *cmd);
+int exec_buildin(ASTNode *ast, bool is_bg);
+
+
+int return_std(ASTNode* ast,int saved_stdin,int saved_stdout);
 int decode_wait(pid_t pid);
 ///////////////////////////////////
 int myth_exit(char **argv);

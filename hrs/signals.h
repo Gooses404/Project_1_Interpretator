@@ -2,6 +2,15 @@
 #ifndef SIGNALS_H
 #define SIGNALS_H
 #include <signal.h>
+#include "commands.h"
+
+void init_shell_signals();
+void reset_child_signals();
+
 
 void sigint_handler(int sig);
+void sigchld_handler(int sig);
+
+int child_catcher();
+
 #endif

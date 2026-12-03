@@ -49,8 +49,8 @@ ASTNode* parse_tokens(TokenArray *tokens){
     // Отлавливаем ошибку , выводим сообщение и очищеам дерево   
     
     if(parser_errno & CONTINUE_ERROR){
-            tokens = lexer_restart(tokens);
             free_ast(root);
+            tokens = lexer_restart(tokens);
             root = parse_tokens(tokens);
             if(root == NULL){
                 node_count = 0;
@@ -416,6 +416,101 @@ void print_ast(ASTNode *node, int level) {
     print_ast(node->right, level + 1);
 }
 
+void append_str(char **buf, int *len, int *size, const char *str) {
+    if (str == NULL) {
+        return;
+    }
+    int add_len = (int)strlen(str);
+    if (*len + add_len + 1 > *size) {
+        while (*len + add_len + 1 > *size) {
+            *size *= 2;
+        }
+        *buf = Resize_char(*buf, *size);
+    }
+    memcpy(*buf + *len, str, (size_t)add_len + 1);
+    *len += add_len;
+}
+
+void append_redirs(RedirArray *redir, char **buf, int *len, int *cap, bool leading_space) {
+    if (redir == NULL) {
+        return;
+    }
+    for (int i = 0; i < redir->cur_index; i++) {
+        if (i > 0 || leading_space) {
+            append_str(buf, len, cap, " ");
+        }
+        append_str(buf, len, cap, GetTokenValue(redir->head[i].type));
+        append_str(buf, len, cap, " ");
+        append_str(buf, len, cap, redir->head[i].filename);
+    }
+}
+
+static void ast_to_command_rec(ASTNode *node, char **buf, int *len, int *size) {
+    if (node == NULL) {
+        return;
+    }
+
+    switch (node->type) {
+        case NODE_COMMAND: {
+            bool has_args = (node->args != NULL && node->args->args_arr != NULL && node->args->args_count > 0);
+            if (has_args) {
+                for (int i = 0; i < node->args->args_count; i++) {
+                    if (i > 0) {
+                        append_str(buf, len, size, " ");
+                    }
+                    append_str(buf, len, size, node->args->args_arr[i]);
+                }
+            }
+            append_redirs(node->redir, buf, len, size, has_args);
+            break;
+        }
+        case NODE_PIPELINE:
+        case NODE_AND:
+        case NODE_OR:
+        case NODE_SEQ:
+        case NODE_BG: {
+            const char *op = " ";
+            if (node->type == NODE_PIPELINE) op = " | ";
+            else if (node->type == NODE_AND) op = " && ";
+            else if (node->type == NODE_OR) op = " || ";
+            else if (node->type == NODE_SEQ) op = " ;";
+            else if (node->type == NODE_BG) op = " &";
+            // рекурсивный вызов
+            ast_to_command_rec(node->left, buf, len, size);
+            append_str(buf, len, size, op);
+            if (node->right != NULL) {
+                if (node->type == NODE_SEQ || node->type == NODE_BG) {
+                    append_str(buf, len, size, " ");
+                }
+                ast_to_command_rec(node->right, buf, len, size);
+            }
+            break;
+        }
+        case NODE_SUBSHELL:
+            append_str(buf, len, size, "(");
+            ast_to_command_rec(node->left, buf, len, size);
+            append_str(buf, len, size, ")");
+            append_redirs(node->redir, buf, len, size, true);
+            break;
+    }
+}
+
+char *ast_to_command(ASTNode *node) {
+    if (node == NULL) {
+        return NULL;
+    }
+    int size = 64;
+    int len = 0;
+    char *buf = malloc(size);
+    if (buf == NULL) {
+        fprintf(stderr, "Memory allocation failed\n");
+        exit(1);
+    }
+    buf[0] = '\0';
+    ast_to_command_rec(node, &buf, &len, &size);
+    return buf;
+}
+
 void free_ast(ASTNode *node){
     if (node == NULL) {
         return;
@@ -470,7 +565,4 @@ void parser_test_mode(){
     node_count = 0;
     free_ast(root);
     free_tokens(head);
-}
-char *ast_to_command(ASTNode *node){
-    
 }

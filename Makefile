@@ -7,7 +7,10 @@ SRCS = src/main.c \
        src/reader/lexer.c \
        src/reader/parser.c \
        src/executor.c \
+       src/signals.c \
 	   src/commands_list/buildin.c\
+       src/jobs.c\
+
 
 OBJS = $(SRCS:.c=.o)
 
