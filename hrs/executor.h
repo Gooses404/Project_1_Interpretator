@@ -18,6 +18,7 @@ int redirect(ASTNode *ast);
 bool is_buildin(const char *cmd);
 int exec_buildin(ASTNode *ast, bool is_bg);
 
+void child_defaut_set(pid_t pr_pid, pid_t pr_pgid,bool is_bg);
 
 int return_std(ASTNode* ast,int saved_stdin,int saved_stdout);
 int decode_wait(pid_t pid);

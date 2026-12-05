@@ -10,7 +10,12 @@
 #include <error.h>
 #include <errno.h>
 #include <sys/wait.h>
-
+/*
+shell_status = -1 - должны выйти для команды exit
+shell_status = -2 - wait принял остановленную команду и ее нужно добавить в список работ
+shell_status = 2 - критическая ошибка на уровне парсинга\ лексинга
+shell_status = 3 - критическая ошибка на уровне выполнения 
+*/
 typedef struct {
     bool interactive;       
     bool dump_tokens;         

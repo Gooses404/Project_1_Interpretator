@@ -27,6 +27,7 @@ int main(int argc, char* argv[]) {
         } else if (strcmp(argv[i], "--dump-ast") == 0) {
             config.dump_ast = true;
         } else if (strcmp(argv[i], "-c") == 0 && i + 1 < argc) {
+            config.tty = -1;
             config.command_str = argv[++i];
             config.interactive = false;
         }
@@ -70,7 +71,7 @@ int main(int argc, char* argv[]) {
             if(config.interactive){
                 continue;
             }
-            //free_jobs_array();
+            free_jobs_array();
             exit(2);
         }
         if(config.dump_tokens){
@@ -91,8 +92,10 @@ int main(int argc, char* argv[]) {
             if(config.interactive)
                 continue;
             
-            if(config.shell_status == 2)
+            if(config.shell_status == 2){
+                free_jobs_array();
                 exit(2);
+            }
             return 1;
         }
         if(config.dump_ast){
@@ -107,7 +110,9 @@ int main(int argc, char* argv[]) {
         res = executer(root);
         free_ast(root);
         
+
         if(config.shell_status == 3){
+            free_jobs_array();
             exit(3);
         }
         config.last_status = res;

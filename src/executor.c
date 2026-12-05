@@ -29,7 +29,8 @@ int execute_node(ASTNode *ast, bool is_bg, bool is_in_pipeline){
                     fprintf(stderr,"mysh: executor: fork error %s\n",strerror(errno));
                     return 1;
                 }else if(pr_pid == 0){
-                    setpgid(0,0);
+                    child_defaut_set(pr_pid,pr_pid,true);
+
                     result = execute_node(ast->left, false, false);
                     if (ast->right != NULL && result == 0 && config.shell_status != 3) {
                         result = execute_node(ast->right, false, false);
@@ -38,7 +39,8 @@ int execute_node(ASTNode *ast, bool is_bg, bool is_in_pipeline){
 
                 }
                 setpgid(pr_pid,pr_pid);
-
+                int id;
+                AddJob(pr_pid, &pr_pid, 1, ast_to_command(ast), &id);
                 return 0 ;
             }else{
                 result = execute_node(ast->left, false, is_in_pipeline);
@@ -55,7 +57,7 @@ int execute_node(ASTNode *ast, bool is_bg, bool is_in_pipeline){
                     fprintf(stderr,"mysh: executor: fork error %s\n",strerror(errno));
                     return 1;
                 }else if(pr_pid == 0){
-                    setpgid(0,0);
+                    child_defaut_set(pr_pid,pr_pid,true);
                     result = execute_node(ast->left, false, false);
                     if (ast->right != NULL && result != 0 && config.shell_status != 3) {
                         result = execute_node(ast->right, false, false);
@@ -63,7 +65,8 @@ int execute_node(ASTNode *ast, bool is_bg, bool is_in_pipeline){
                     _exit(result);
                 }
                 setpgid(pr_pid,pr_pid);
-                //add job
+                int id;
+                AddJob(pr_pid, &pr_pid, 1, ast_to_command(ast), &id);
                 return 0 ;
             }else{
                 result = execute_node(ast->left, false, is_in_pipeline);
@@ -104,20 +107,17 @@ int execute_command(ASTNode *ast, bool is_bg, bool is_in_pipeline){
                 fprintf(stderr,"mysh: executor: fork error %s\n",strerror(errno));
                 return 1;
             }else if(pr_pid == 0){
-                setpgid(0,0);
-                reset_child_signals();
+                child_defaut_set(pr_pid,pr_pid,false); //false чтобы точно не забрал терминал
                 _exit(redirect(ast));
             }
             setpgid(pr_pid,pr_pid);
+            int id;
             if(!is_bg){
                 tmp_status = decode_wait(pr_pid);
+                AddSTPJob(pr_pid, &pr_pid, 1, ast_to_command(ast));
                 return tmp_status;
             }
-            int id;
             AddJob(pr_pid, &pr_pid, 1, ast_to_command(ast), &id);
-            if(config.interactive){
-                fprintf(STDIN_FILENO,"[%d] %d\n",id,pr_pid);
-            }
             return 0 ;
         }else{
             config.shell_status = 3;
@@ -134,15 +134,11 @@ int execute_command(ASTNode *ast, bool is_bg, bool is_in_pipeline){
             setpgid(pr_pid, pr_pid);
             int id;
             AddJob(pr_pid, &pr_pid, 1, ast_to_command(ast), &id);
-            if(config.interactive){
-                fprintf(STDIN_FILENO,"[%d] %d\n",id,pr_pid);
-                //fflush(STDIN_FILENO);
-            }
+            
             return 0;
         }
         // отбираем терминал у фонового процесса 
-        config.interactive = false;
-        setpgid(0 , 0);
+        child_defaut_set(pr_pid,pr_pid,true); // если фоновый то передача терминала нигде не сломается
     }
     //Проверка на втроенную команду
     if(is_buildin(ast->args->args_arr[0])){
@@ -161,8 +157,14 @@ int execute_command(ASTNode *ast, bool is_bg, bool is_in_pipeline){
         }
         tmp_status = exec_buildin(ast, is_bg);
         
-        if(!is_in_pipeline && return_std(ast,saved_stdin ,saved_stdout)){
-            tmp_status = 1;
+        if(!is_in_pipeline ){
+            tmp_status = return_std(ast,saved_stdin ,saved_stdout);
+        }
+        //для exit специальное значение config.shell_status = 1
+        if(config.shell_status == 1){
+            free_ast(root);
+            free_jobs_array();
+            _exit(tmp_status);
         }
         if(is_bg)
             _exit(tmp_status);
@@ -176,6 +178,9 @@ int execute_command(ASTNode *ast, bool is_bg, bool is_in_pipeline){
             fprintf(stderr,"mysh: executor: fork error %s\n",strerror(errno));
             return 1;
         }else if(pr_pid == 0){
+            if(!is_bg) //если фоновый то это все уже выполнено
+                child_defaut_set(pr_pid,pr_pid,is_bg);            
+
             if(redirect(ast)){
                 _exit(1);
             }   
@@ -189,12 +194,17 @@ int execute_command(ASTNode *ast, bool is_bg, bool is_in_pipeline){
                 }
            }
         }
-        setpgid(pr_pid , pr_pid);
-        if(!is_bg)
-            tmp_status = decode_wait(pr_pid);
-
-        // if(!tmp_status){
-        // }
+        if(!is_bg){
+            setpgid(pr_pid , pr_pid);
+            if(config.interactive)
+                tcsetpgrp(config.tty, pr_pid);//отдаем терминал
+            
+                tmp_status = decode_wait(pr_pid);
+                AddSTPJob(pr_pid, &pr_pid, 1, ast_to_command(ast));
+            
+            if(config.interactive)
+                tcsetpgrp(config.tty, getpid());//возвращаем терминал
+        }
     }
     return tmp_status;
 }
@@ -226,15 +236,13 @@ int exec_buildin(ASTNode *ast, bool is_bg){
     } else if (strcmp(ast->args->args_arr[0], "exit") == 0) {
         
         tmp_status = myth_exit(ast->args->args_arr);
-        if(tmp_status){
-            if(is_bg)
-                _exit(tmp_status);
-            return tmp_status;
+        if(tmp_status >= 0){
+            config.shell_status = -1;
+            
+        }else{
+            tmp_status = -tmp_status; 
         }
-        if(is_bg)
-            _exit(tmp_status);
-        free_ast(root);
-        exit(tmp_status);
+        return tmp_status;
 
     } else if (strcmp(ast->args->args_arr[0], "cd") == 0) {
         return myth_cd(ast->args->args_arr);
@@ -279,52 +287,37 @@ int redirect(ASTNode *ast){
     if(ast->redir == NULL)
         return 0;
     int fd;
-
+    int tmp = 0;
     for(int i = 0 ;i < ast->redir->cur_index ; i++){
 
         switch(ast->redir->head[i].type){
             case TOKEN_REDIRECT_IN:
                 fd = open(ast->redir->head[i].filename, O_RDONLY);
-                if(fd < 0){
-                    fprintf(stderr,"mysh:  %s: %s\n",ast->redir->head[i].filename,strerror(errno));
-                    return 1;
-                }
-                if(dup2(fd ,STDIN_FILENO) < 0){
-                    fprintf(stderr,"mysh: %s: %s\n",ast->redir->head[i].filename,strerror(errno));
-                    close(fd);
-                    return 1;
-                }
                 break;
             case TOKEN_REDIRECT_OUT:
-                fd = open(ast->redir->head[i].filename, O_WRONLY | O_CREAT | O_TRUNC ,0666);
-                if(fd < 0){
-                    fprintf(stderr,"mysh: %s: %s\n",ast->redir->head[i].filename,strerror(errno));
-                    return 1;
-                }
-                if(dup2(fd ,STDOUT_FILENO)<0){
-                    // config.shell_status = errno;
-                    fprintf(stderr,"mysh: %s: %s\n",ast->redir->head[i].filename,strerror(errno));
-                    close(fd);
-                    return 1;
-                }       
+                fd = open(ast->redir->head[i].filename, O_WRONLY | O_CREAT | O_TRUNC ,0666);       
                 break;
             case TOKEN_REDIRECT_D_OUT:
                 fd = open(ast->redir->head[i].filename, O_WRONLY | O_CREAT | O_APPEND ,0666);
-                if(fd < 0){
-                    fprintf(stderr,"mysh: %s: %s\n",ast->redir->head[i].filename,strerror(errno));
-                    return 1;
-                }
-                if(dup2(fd ,STDOUT_FILENO) < 0){
-                    // config.shell_status = errno;
-                    fprintf(stderr,"mysh: %s: %s\n",ast->redir->head[i].filename,strerror(errno));
-                    close(fd);
-                    return 1;
-                }
                 break;
             default:
-                // config.shell_status = errno;
                 fprintf(stderr,"mysh: redirection error: %s\n",strerror(errno));
                 return 1;  
+        }
+        if(fd < 0){
+            fprintf(stderr,"mysh: %s: %s\n",ast->redir->head[i].filename,strerror(errno));
+            return 1;
+        }
+        if(ast->redir->head[i].type == TOKEN_REDIRECT_IN){// STDIN
+            tmp = dup2(fd ,STDIN_FILENO);
+        }else { // STDOUT
+            tmp = dup2(fd ,STDOUT_FILENO); 
+        }
+        if(tmp < 0){
+            // config.shell_status = errno;
+            fprintf(stderr,"mysh: %s: %s\n",ast->redir->head[i].filename,strerror(errno));
+            close(fd);
+            return 1;
         }
         close(fd);
     }   
@@ -378,16 +371,8 @@ int execute_pipeline(ASTNode *ast, bool is_bg){
             close(pipe_fd[1]);
             goto error_state;
         }else if(pids[i] == 0){
-            setpgid(0, pids[0]);
+            child_defaut_set(0,pids[0],is_bg);
             
-            if(is_bg){
-                config.interactive = false;
-            }
-            if(!is_bg && config.interactive){ //точно ли терминал
-                tcsetpgrp(config.tty, pids[0]);
-                reset_child_signals();
-            }
-
             if(prev_fd != -1){ // проверяем на первый 
 
                 if(dup2(prev_fd ,STDIN_FILENO) < 0){
@@ -434,23 +419,26 @@ int execute_pipeline(ASTNode *ast, bool is_bg){
     if(is_bg){
         int id = 0;
         AddJob(pids[0], pids, n, ast_to_command(ast), &id);
-        if(config.interactive){
-            fprintf(STDIN_FILENO,"[%d] %d\n",id,pids[0]);
-        }
         free(stages);
         return 0;
     }
-    for(int i = 0;i < n ;i++){
+    for(int i = 0;i < n ;i++){ //ждем n процессов из группы пайпа если это один остановится то весь процесс остановлен
         tmp_pid = waitpid(-pids[0], &raw_status, WUNTRACED);
-        if(tmp_pid == pids[n-1]) // если он являетсяя последним
-            tmp_status = raw_status;
+
         while(tmp_pid < 0 && errno == EINTR){
             tmp_pid = waitpid(-pids[0],&raw_status,WUNTRACED);
+            
         }        
+        AddSTPJob(pids[0], pids, n, ast_to_command(ast));
+
+        if(tmp_pid == pids[n-1]) // если он является последним
+            tmp_status = raw_status;
     }
 
     free(stages);
-    tcsetpgrp(config.tty, getpid());
+    if(!is_bg && config.interactive){ //точно ли вовращаем
+        tcsetpgrp(config.tty, getpid());
+    }
     return decode_status(tmp_status);
     
     error_state:
@@ -461,7 +449,7 @@ int execute_pipeline(ASTNode *ast, bool is_bg){
             return 1;
 
         for(int j  = 0 ; j < i ; j++){ // прерываем все уже запущенные процессы
-            kill(pids[j],SIGTERM );
+            kill(pids[j],SIGTERM);
             tmp_pid = waitpid(pids[j],&raw_status,WUNTRACED);
             while(tmp_pid < 0 && errno == EINTR){
                 tmp_pid = waitpid(pids[j],&raw_status,WUNTRACED);
@@ -488,17 +476,11 @@ int execute_subshell(ASTNode *ast, bool is_bg, bool is_in_pipeline){
         fprintf(stderr,"mysh: executor: fork error %s\n",strerror(errno));
         return 1;
     }else if(pr_pid == 0){
-        setpgid(pr_pid, pr_pid);
-        if(!is_bg && config.interactive){ //интерактивный и не фоновый
-            tcsetpgrp(config.tty, pr_pid);
-        }    
         if(redirect(ast) != 0){
             _exit(1);    
         }
 
-        if(is_bg){
-            config.interactive = false;
-        }
+        
         tmp_status = execute_node(ast->left, false, false);
         _exit(tmp_status);
     }
@@ -510,12 +492,14 @@ int execute_subshell(ASTNode *ast, bool is_bg, bool is_in_pipeline){
     if(is_bg){
         int id = 0;
         AddJob(pr_pid, &pr_pid, 1, ast_to_command(ast), &id);
-        if(config.interactive){
-            fprintf(STDIN_FILENO,"[%d] %d\n",id,pr_pid);
-        }
         return 0;
-    }
+    }else if(config.interactive){ //интерактивный и не фоновый
+        tcsetpgrp(config.tty, getpid()); //возвращаем терминал
+    }    
+
     tmp_status = decode_wait(pr_pid);
+    AddSTPJob(pr_pid, &pr_pid, 1, ast_to_command(ast));
+
     return tmp_status;
 
 }
@@ -551,17 +535,44 @@ int return_std(ASTNode* ast,int saved_stdin , int saved_stdout){
     }
     return 0;
 }
-//блокирующий wait с проверкой на EINTR и расшифровка возврата
+/*блокирующий wait с проверкой на EINTR и расшифровка возврата
+    -1 - ошибка waitpid
+*/
 int decode_wait(pid_t pid){
     int raw_status = 0;
     int tmp = waitpid(pid,&raw_status,WUNTRACED);
     while(tmp < 0 && errno == EINTR){
         tmp = waitpid(pid,&raw_status,WUNTRACED);
     }
+    if(WIFSTOPPED(raw_status)){
+        config.shell_status = -2;
+    }
     if(tmp < 1)
-        return 1;
+        return -1;
     return decode_status(raw_status);
 }
-
+/*Стандартное для дочернего процесса:
+ задание группы ,передача терминала если нужно и возвращение сигналов*/
+void child_defaut_set(pid_t pr_pid,pid_t pr_pgid,bool is_bg){
+    setpgid(pr_pid, pr_pgid);
+    if(!is_bg && config.interactive){ //интерактивный и не фоновый
+        tcsetpgrp(config.tty, getpid());
+    }   
+    if(is_bg){
+        config.interactive = false;
+    } 
+    reset_child_signals();
+    
+}
+// Добавляет работу в таблицу если процесс был остановлен
+int AddSTPJob(pid_t pgit, pid_t *pr_pids , int pr_count, char* command){
+    int id;
+    if(config.shell_status == -2){
+        AddJob(pgit, pr_pids, pr_count, command, &id);
+        SetJobStatus(id,STOPPED);        
+        config.shell_status = 0;
+    }
+    
+}
 
 

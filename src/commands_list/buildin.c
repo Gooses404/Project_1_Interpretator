@@ -25,18 +25,19 @@ int myth_exit(char **argv){
         return config.last_status;
     }
     char *check = NULL;
-    strtol(argv[1],&check,10);
+    strtol(argv[1],&check,10);// приводим строку к десятичному числу
 
-    if(check && *check != '\0'){
+    if((check && *check != '\0') 
+     || argv[1][0] == '\0'){ //защита от пустого аргумента 
         fprintf(stderr,"mysh: exit: %s: numeric argument required\n",argv[1]);
-        return 1;  
+        return -2;  
     }
     
     if(argv[2]){
         fprintf(stderr,"mysh: exit: too many arguments\n");
-        return 1;
+        return -2;
     }
-    return atoi(argv[1]); 
+    return atoi(argv[1]) & 0xFF; //обрезаем от 0 до 255 
 }
 
 int myth_cd(char **argv){
@@ -101,10 +102,11 @@ int myth_help(char **argv){
         return 1;
     }
 
-    const struct {
+    struct dict{
         const char *name;
         const char *desc;
-    } help_topics[] = { // сразу создаем массив ключей и значений (словарь)
+    };
+        struct dict help_topics[] = { // сразу создаем массив ключей и значений (словарь)
         {"cd",   "cd [dir]    - смена каталога ~ рабочей директории\n"},
         {"pwd",  "pwd         - вывод текущего каталога\n"},
         {"echo", "echo [-n][аргументы] - вывод аргументов\n"},

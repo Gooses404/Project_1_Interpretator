@@ -10,6 +10,7 @@ typedef enum ProccesState{
     RUNNING,
     STOPPED,
     DONE,
+    ERROR, //чтобы UpdateJobStatus возвращал его при ошибке
 }ProccesState;
 
 typedef struct JobProcess{
@@ -46,6 +47,12 @@ void free_jobs_array();
 /////////////////////////
 JobArr* AddJob(pid_t pgit, pid_t *pr_pids , int pr_count, char* command, int *id);
 int RemoveJob(int id);
+
+int SetJobStatus(int id,ProccesState pr_state);
+int SetJobPrStatus(int id, pid_t pr_pid,ProccesState pr_state);
+ProccesState UpdateJobStatus(int id);
+
+int FindJobWithPid(pid_t pr_pid);
 ///////////////////////
 JobProcessArr *CreateJobProcessArray();
 JobProcessArr *AddJobProcess(JobProcessArr *arr , pid_t pid);

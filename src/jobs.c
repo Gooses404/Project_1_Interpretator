@@ -41,7 +41,10 @@ JobArr* AddJob(pid_t pgit, pid_t *pr_pids, int pr_count, char* command ,int *id)
     for(int i = 0 ; i < pr_count ; ++i){
         new_job->processes = AddJobProcess(new_job->processes ,pr_pids[i]);
     }
-    
+    if(config.interactive){
+        fprintf(stdout,"[%d] %d\n",id,pgit);
+        fflush(stdout);
+    }
     return Table;
 }
 
@@ -60,7 +63,7 @@ JobProcessArr *AddJobProcess(JobProcessArr *arr, pid_t pid){
     return arr;
 }
 int RemoveJob(int id){
-    if(id - 1 >= Table->cur_index){
+    if(!Table || id - 1 >= Table->cur_index || id <= 0){
         return 1;
     }
 
@@ -78,6 +81,10 @@ int RemoveJob(int id){
     }
     if(current_job_id == id){
         current_job_id = prev_job_id;
+        prev_job_id = 0;
+    }
+    if(prev_job_id == id){
+        prev_job_id = 0;
     }
     return id;
 }
@@ -114,45 +121,125 @@ JobProcess *CreateJobProcess(pid_t pid){
 // [1]+  Done                       > ls
 //[id]+__STATUS_ _ _ _ _ _ _ _ _ _ _COMMAND (статус начинается на 3 символе от индекса , комманда на 30 от начала статуса )
 void print_jobs(){
+    if(!Table )
+        return;
+    if(!Table->head )
+        return;
+    
     Job * cur_job ;
     for(int i = 0; i < Table->cur_index; i++){
         if(Table->head[i].pgid != -1){
             cur_job = &Table->head[i];
-            fprintf(STDIN_FILENO,"[%d]",cur_job->id);
+            fprintf(stdout,"[%d]",cur_job->id);
+            fflush(stdout);
             if(i + 1 == prev_job_id ){
-                write(STDIN_FILENO,"-",1);
+                write(STDOUT_FILENO,"-",1);
             }else if(i + 1 == current_job_id){
-                write(STDIN_FILENO,"+",1);
+                write(STDOUT_FILENO,"+",1);
             }else{
-                write(STDIN_FILENO," ",1);
+                write(STDOUT_FILENO," ",1);
 
             }
-            write(STDIN_FILENO,"  ",2);
+            write(STDOUT_FILENO,"  ",2);
             switch (cur_job->state)
             {
             case RUNNING:
-                write(STDIN_FILENO,"Running",7);
+                write(STDOUT_FILENO,"Running",7);
                 break;
             case STOPPED:
-                write(STDIN_FILENO,"Stopped",7);
+                write(STDOUT_FILENO,"Stopped",7);
                 break;
             case DONE:
-                write(STDIN_FILENO,"Done   ",7);
+                write(STDOUT_FILENO,"Done   ",7);
                 break;
             default:
                 break;
             }
-            write(STDIN_FILENO,"                     ",21);
-            write(STDIN_FILENO,cur_job->command,strlen(cur_job->command));
+            write(STDOUT_FILENO,"                     ",21);
+            write(STDOUT_FILENO,cur_job->command,strlen(cur_job->command));
+            write(STDOUT_FILENO,"\n",1);
+            
         }
 
     }
 
 }
+int SetJobStatus(int id,ProccesState pr_state){
+    if(!Table || id - 1 >= Table->cur_index || id <= 0){
+        return 1;
+    }
+
+    Table->head[id - 1].state = pr_state;
+    return 0;
+}
+int SetJobPrStatus(int id, pid_t pr_pid,ProccesState pr_state){
+    if(!Table || id - 1 >= Table->cur_index || id <= 0 
+    ||!Table->head[id-1].processes){
+        return 1;
+    }
+    //ищем по пиду среди процессов работы
+    for(int i = 0 ; i < Table->head[id-1].processes->cur_index ; ++i){
+        if(Table->head[id-1].processes->head[i].pid == pr_pid){
+            Table->head[id-1].processes->head[i].state = pr_state;
+            return 0;
+        }
+    }
+    return 1;
+}
+ProccesState UpdateJobStatus(int id){
+    if(!Table || id - 1 >= Table->cur_index || id <= 0 
+    ||!Table->head[id-1].processes){
+        return ERROR;
+    }
+    bool is_stp = false;
+    int done_count;
+    //ищем по пиду среди процессов работы
+    for(int i = 0 ; i < Table->head[id-1].processes->cur_index ; ++i){
+        switch(Table->head[id-1].processes->head[i].state){
+            case DONE:
+                ++done_count;
+                break;
+            case STOPPED:
+                is_stp = true;
+                break;
+            default:
+                break;
+        }
+    }
+    if(is_stp){
+        Table->head[id - 1].state = STOPPED;
+    }else if(done_count == Table->head[id-1].processes->cur_index){ // каждая команда закончена
+        Table->head[id - 1].state = DONE;
+    }
+    return Table->head[id - 1].state;
+}
+// возвращает id работы в которой есть процесс с заданым pid и 0 при ошибке
+int FindJobWithPid(pid_t pr_pid){
+     if(!Table )
+        return 0;
+    if(!Table->head){
+        return 0;
+    }
+    for(int i = 0 ; i < Table->cur_index ; ++i){
+        if(!Table->head[i].processes ||!Table->head[i].processes->head){
+            return 0;
+        }
+        for(int j = 0 ; j < Table->head[i-1].processes->cur_index ; ++i){
+            if(Table->head[i].processes->head[j].pid == pr_pid){
+                return i + 1;
+            }
+        }
+    }
+
+    return 0;
+
+}
 
 
 void free_jobs_array(){
-    if(!Table && !Table->head)
+    if(!Table )
+        return;
+    if(!Table->head )
         return;
     for(int i = 0;i < Table->cur_index;i++){
         free(Table->head[i].command);
