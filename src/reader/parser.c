@@ -54,6 +54,7 @@ ASTNode* parse_tokens(TokenArray *tokens){
             root = parse_tokens(tokens);
             if(root == NULL){
                 node_count = 0;
+                config.shell_status = 2;
                 return NULL;
             }
         }
@@ -128,8 +129,13 @@ ASTNode* parse_pipe(TokenArray *tokens){
     ASTNode *tmp , *node = parse_simple(tokens);
     if (!node) return NULL;
         while(token_array_pos < tokens->cur_index &&
-        tokens->head[token_array_pos].type == TOKEN_PIPE){
-            tmp = create_node(NODE_PIPELINE);
+        (tokens->head[token_array_pos].type == TOKEN_PIPE ||
+         tokens->head[token_array_pos].type == TOKEN_ERROR_PIPE)){
+            if(tokens->head[token_array_pos].type == TOKEN_PIPE){
+                tmp = create_node(NODE_PIPELINE);
+            }else{
+                tmp = create_node(NODE_ERR_PIPELINE);
+            }    
             ++node_count;
             token_array_pos++;
             tmp->left = node;
@@ -179,7 +185,7 @@ ASTNode* parse_simple(TokenArray *tokens){
                     }
                 if (node->args->args_count >= node->args->args_size - 1) {
                     node->args->args_size *= 2;
-                    node->args->args_arr = resize_args_array(node->args->args_arr, node->args->args_size);
+                    node->args->args_arr = Resize_args_array(node->args->args_arr, node->args->args_size);
                 }
                 node->args->args_arr[node->args->args_count] = strdup(tokens->head[token_array_pos].value);
                 node->args->args_count++;
@@ -311,6 +317,15 @@ RedirArray *parse_single_redirection(RedirArray *redir,TokenArray *tokens){
         case TOKEN_REDIRECT_D_OUT:
             return add_redir_node(redir,TOKEN_REDIRECT_D_OUT,tokens->head[++token_array_pos].value);
             break;
+        case TOKEN_REDIRECT_IN_OUT:
+            return add_redir_node(redir,TOKEN_REDIRECT_IN_OUT,tokens->head[++token_array_pos].value);
+            break;
+        case TOKEN_REDIRECT_ERR_OUT:
+            return add_redir_node(redir,TOKEN_REDIRECT_ERR_OUT,tokens->head[++token_array_pos].value);
+            break;
+        case TOKEN_REDIRECT_ERR_D_OUT:
+            return add_redir_node(redir,TOKEN_REDIRECT_ERR_D_OUT,tokens->head[++token_array_pos].value);
+            break;
         default:
             break;
     }
@@ -321,7 +336,10 @@ RedirArray *parse_single_redirection(RedirArray *redir,TokenArray *tokens){
 bool is_redir(TokenType type){
     return( type == TOKEN_REDIRECT_IN ||
             type == TOKEN_REDIRECT_OUT ||     
-            type == TOKEN_REDIRECT_D_OUT);
+            type == TOKEN_REDIRECT_D_OUT ||     
+            type == TOKEN_REDIRECT_IN_OUT ||     
+            type == TOKEN_REDIRECT_ERR_D_OUT ||     
+            type == TOKEN_REDIRECT_ERR_OUT);
 }
 RedirNode* resize_redir_array(RedirNode* redir, int size){
     RedirNode* new_arr = (RedirNode*)realloc(redir, size * sizeof(RedirNode));
@@ -342,7 +360,7 @@ ArgsArray* create_args_array(){
 }
 
 
-char** resize_args_array(char** args, int size){
+char** Resize_args_array(char** args, int size){
     char** new_arr = (char**)realloc(args, size * sizeof(char**));
     if (new_arr == NULL) {    
         free(args);
@@ -383,6 +401,9 @@ void print_ast(ASTNode *node, int level) {
             break;
         case NODE_PIPELINE:
             printf("PIPELINE\n");
+            break;
+        case NODE_ERR_PIPELINE:
+            printf("ERR_PIPELINE\n");
             break;
         case NODE_AND:
             printf("AND\n");
@@ -465,12 +486,14 @@ static void ast_to_command_rec(ASTNode *node, char **buf, int *len, int *size) {
             break;
         }
         case NODE_PIPELINE:
+        case NODE_ERR_PIPELINE:
         case NODE_AND:
         case NODE_OR:
         case NODE_SEQ:
         case NODE_BG: {
             const char *op = " ";
             if (node->type == NODE_PIPELINE) op = " | ";
+            else if (node->type == NODE_ERR_PIPELINE) op = " |& ";
             else if (node->type == NODE_AND) op = " && ";
             else if (node->type == NODE_OR) op = " || ";
             else if (node->type == NODE_SEQ) op = " ;";
@@ -544,7 +567,7 @@ void free_ast(ASTNode *node){
     free(node);
 }
 
-ASTNode** resize_node_array(ASTNode **arr, int size){ //для пайпов
+ASTNode** Resize_node_array(ASTNode **arr, int size){ //для пайпов
     ASTNode** new_arr = (ASTNode**)realloc(arr, size * sizeof(ASTNode*));
     if (new_arr == NULL) {    
         free(arr);

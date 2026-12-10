@@ -9,7 +9,7 @@ void init_shell_signals(){
     sig.sa_handler = sigchld_handler;
     sig.sa_flags = SA_RESTART; // Перезапускать прерванные системные вызовы
     sigaction(SIGCHLD, &sig, NULL);
-
+    
     if(config.interactive){
         sig.sa_handler = sigint_handler;
         sig.sa_flags = 0;      
@@ -19,6 +19,8 @@ void init_shell_signals(){
         for (size_t i = 0; i < sizeof(ignored_signals) / sizeof(ignored_signals[0]); ++i) {
             sigaction(ignored_signals[i], &sig, NULL);
         }
+        setpgid(0, 0); 
+        tcsetpgrp(config.tty, getpgrp());
     }
 
 }
@@ -34,6 +36,7 @@ void reset_child_signals(){
 }   
 void sigint_handler(int sig) {
     sigint_flag = 1;
+    (void)sig;
     //write(STDOUT_FILENO,"KILL",4);
     return;
 }
@@ -43,38 +46,64 @@ void sigchld_handler(int sig) {
     //write(STDOUT_FILENO,"KILL",4);
     return;
 }
-// void sigquit_handler(int sig) {
-//     (void)sig;
-//     return;
-// }
-// void sigtstp_handler(int sig) {
-//     (void)sig;
-//     return;
-// }
-// void sigttin_handler(int sig) {
-//     (void)sig;
-//     return;
-// }
-// void sigttou_handler(int sig) {
-//     (void)sig;
-//     return;
-// }
+
 int child_catcher(){
     int raw_status = 0;
-    int tmp = waitpid(-1, &raw_status, WNOHANG | WUNTRACED);
-    if(tmp < 1)
-        return 1;
-    int id = FindJobWithPid(tmp);
-
-    if(WIFSTOPPED(raw_status)){
-        SetJobPrStatus(id,tmp,STOPPED);
-    }else{
-        SetJobPrStatus(id,tmp,DONE);
+    int tmp = 0;
+    int saved_errno;
+    while ((tmp = waitpid(-1, &raw_status, WNOHANG | WUNTRACED)) > 0){
+        if(tmp < 1)
+            return 1;
+        int id = FindJobWithPid(tmp);
+    
+        if(WIFSTOPPED(raw_status)){
+            SetJobPrState(id,tmp,STOPPED);
+        }else{
+            SetJobPrState(id,tmp,DONE);
+        }
+        SetJobPrStatus(id,tmp,decode_status(raw_status));
+        if(UpdateJobStatus(id) == DONE){
+            RemoveJob(id);
+        }
+        saved_errno = decode_status(raw_status);
     }
-    if(UpdateJobStatus(id) == DONE){
-        RemoveJob(id);
-    }
-    wait_flag--;
+    wait_flag = 0;
     return decode_status(raw_status);
 
+}
+
+int parse_signal(const char *str){
+    if (!str || str[0] == '\0') {
+        return -1;
+    }
+    dict sig_dict[] = {
+        {"TERM", NULL, SIGTERM},
+        {"KILL", NULL, SIGKILL},
+        {"INT",  NULL, SIGINT},
+        {"STOP", NULL, SIGSTOP},
+        {"TSTP", NULL, SIGTSTP},
+        {"CONT", NULL, SIGCONT},
+        {"QUIT", NULL, SIGQUIT},
+        {"HUP",  NULL, SIGHUP},
+        {"USR1", NULL, SIGUSR1},
+        {"USR2", NULL, SIGUSR2},
+        {"ALRM", NULL, SIGALRM},
+        {"PIPE", NULL, SIGPIPE},
+        {"ABRT", NULL, SIGABRT},
+    };
+    const char *start_ptr = str; 
+    if(strncmp(str, "SIG", 3) == 0){
+        start_ptr = (str + 3);
+    }
+    for (size_t i = 0; i < sizeof(sig_dict) / sizeof(sig_dict[0]); ++i) {
+        if (strcmp(start_ptr, sig_dict[i].name) == 0) {
+            return sig_dict[i].ival;
+        }
+    }
+    char *endptr = NULL;
+    long val = strtol(str, &endptr, 10);
+    if (endptr && *endptr == '\0' && val >= 0 && val <= 64) {
+        return (int)val;
+    }
+    return -1;
 }

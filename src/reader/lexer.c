@@ -19,7 +19,12 @@ static const bool is_meta[256] = {
 bool check_meta(unsigned char c) {
     return is_meta[c]; 
 }
-
+/*Возвращает NULL при :
+    1)прерывание по Ctrl-C при дочитывании
+    2)Незакрытая кавычка
+    3)Ошибка выделения памяти в merge_input_strings
+    4)EOF до закрытия кавычки или после \ в конце строки:
+    */
 TokenArray* tokenize(char **text_of_input_ptr){
     start_of_tokenize:
     if(text_of_input_ptr == NULL){
@@ -29,7 +34,7 @@ TokenArray* tokenize(char **text_of_input_ptr){
     char *text_of_input = *text_of_input_ptr;
     //printf("Tokenize start\n");
     char *current = text_of_input, *start = text_of_input;
-    TokenArray * array = CreateTokenArray(); 
+    TokenArray * array = NULL; 
     StateType state = NORMAL;
     
     int val_len = 0;
@@ -43,37 +48,20 @@ TokenArray* tokenize(char **text_of_input_ptr){
             state = NORMAL;
             //значит ввели \\n и нужно дочитать ввод
             if(*current == '\n'){ 
-                free_tokens(array); // Будем токенезировать заново в любом случае
-                if(config.interactive)
-                    write(STDOUT_FILENO,"> ", 2);
                 if(*(current + 1) == '\0'){ //строка получена через read_input 
-                    // нужно сразу убрать \\n чтобы потом они не вызывали проблем 
-                    *(current - 1) = '\0'; // отступаем на 1 символ \ \n   
-                    tmp_text = read_input(0);
-                    if(!tmp_text){ //EOF
-                        errno = 2;
-                        config.shell_status = 2;
-                        if(config.interactive){
-                            write(STDERR_FILENO,"mysh: lexer: unexpected EOF\n",strlen("mysh: lexer: unexpected EOF\n"));
-                            return NULL;
-                        }
-                        exit(2);  
+                    *(current - 1) = '\0'; //замена \ на \0
+
+                    if(config.command_str ){ //-c и закончилось
+                        *(current) = *(current - 2) ;   //ставим current на последний пред\0                      
+                    }else{
+                        free_tokens(array); // Будем токенезировать заново в любом случае
+                        config.shell_status = -3;
+                        return NULL;
                     }
-                    
-                    *text_of_input_ptr = merge_input_strings(*text_of_input_ptr , tmp_text);
-                    if (*text_of_input_ptr == NULL) {
-                        errno = 2;
-                        config.shell_status = 2;
-                        if(config.interactive){
-                            write(STDERR_FILENO,"mysh: lexer: allocation error\n",strlen("mysh: lexer: allocation error\n"));
-                            return NULL;
-                        }
-                        exit(2);                    // EOF \Ctrl-D 
-                    }
-                    goto start_of_tokenize; // запускаем все заново
 
                 }else{ //возможно только с флагом -c
-                    //Сдвигаем всю строку после \\n на 2 назад
+                    free_tokens(array); // Будем токенезировать заново в любом случае
+                    //Сдвигаем всю строку после \\n на 2 назад 
                     memmove(current - 1, current + 1, strlen(current + 1) + 1); //+1 в конце для \0
                     goto start_of_tokenize; // запускаем все заново
                 }
@@ -89,7 +77,7 @@ TokenArray* tokenize(char **text_of_input_ptr){
                 is_skiped = true;
             }
         }else if (*current == '#' && ( current == start || check_meta(*(current - 1)))){ // проверка что в начале слова
-            tokenise_commment(&current, &start); 
+            tokenise_comment(&current, &start); 
             if(*(current + 1 ) == '\0' ){
                 ++current;
                 continue;
@@ -134,8 +122,7 @@ TokenArray* tokenize(char **text_of_input_ptr){
                         array = AddToken(array, TOKEN_OR, start, val_len);
                         ++current;
 
-                    }else if (*(current + 1 ) == '&'){
-                        
+                    }else if (*(current + 1 ) == '&'){         
                         val_len = 2;
                         array = AddToken(array, TOKEN_ERROR_PIPE, start, val_len);
                         ++current;
@@ -148,14 +135,23 @@ TokenArray* tokenize(char **text_of_input_ptr){
     
                     break;
                 case'&':
-                start = current;
-                 if(*(current + 1) == '&'){
+                    start = current;
+                    if(*(current + 1) == '&'){
                         val_len = 2;
                         array = AddToken(array, TOKEN_AND, start, val_len);
                         ++current;
-                    } else {
+                    }else if(*(current + 1) == '>'){
+                        ++current;   // теперь на >                   
+                        if(*(current + 1) == '>'){
+                            val_len = 3;
+                            array = AddToken(array,TOKEN_REDIRECT_ERR_D_OUT , start, val_len);
+                            ++current;
+                        }else{
+                            val_len = 2;
+                            array = AddToken(array,TOKEN_REDIRECT_ERR_OUT , start, val_len);
+                        }
+                    }else {
                         val_len =1;
-
                         array = AddToken(array, TOKEN_BG, start, val_len);
                     }
                     break;
@@ -163,8 +159,14 @@ TokenArray* tokenize(char **text_of_input_ptr){
                     // (`2> файл`, `2>&1`, `n>&-`),    
                 case'<':
                     start = current;
-                    val_len =1;
-                    array = AddToken(array, TOKEN_REDIRECT_IN, start, val_len);     
+                    if(*(current + 1) == '>'){
+                        val_len = 2;
+                        array = AddToken(array,TOKEN_REDIRECT_IN_OUT , start, val_len);
+                        ++current;
+                    }else{
+                        val_len =1;
+                        array = AddToken(array, TOKEN_REDIRECT_IN, start, val_len);     
+                    }
                     break;
                 case'>':
                     start = current;
@@ -193,6 +195,8 @@ TokenArray* tokenize(char **text_of_input_ptr){
                     array = AddToken(array, TOKEN_CLOSE_BRACKET, start, val_len);
                     break;
                 case'\n':
+                    if(array == NULL && *(current + 1 ) =='\0' ) //начало и конец строки
+                        return NULL;
                     start = current;
                     val_len =1;
                     array = AddToken(array, TOKEN_NEWLINE, start, val_len);
@@ -217,9 +221,6 @@ TokenArray* tokenize(char **text_of_input_ptr){
         if(config.command_str != NULL){
             goto quote_error; 
         }
-        if(config.interactive){
-            write(STDOUT_FILENO,"> ", 2);
-        }
         tmp_text = read_input(0);
         free_tokens(array); 
         if(!tmp_text){ //EOF
@@ -231,9 +232,8 @@ TokenArray* tokenize(char **text_of_input_ptr){
             config.shell_status = 2;
             if(config.interactive){
                 write(STDERR_FILENO,"mysh: lexer: unexpected EOF\n",strlen("mysh: lexer: unexpected EOF\n"));
-                return NULL;
             }
-            exit(2);  
+            return NULL;
         }
         *text_of_input_ptr = merge_input_strings(*text_of_input_ptr , tmp_text);
         if (*text_of_input_ptr == NULL) {
@@ -244,40 +244,17 @@ TokenArray* tokenize(char **text_of_input_ptr){
         goto start_of_tokenize;
     quote_error:
         //если в интерактивном режиме то не падаем
-        if(config.command_str == NULL){
-            if(config.interactive)
-                write(STDOUT_FILENO,"> ", 2);
-            
-            free_tokens(array);
-            tmp_text = read_input(0);
-            if(!tmp_text){ //EOF
-                if(sigint_flag){ //если через ctrl-c то чистим всю комманду
-                    sigint_flag = 0 ;
-                    return NULL;
-                }
-                errno = 2;
-                config.shell_status = 2;
-                write(STDERR_FILENO,"mysh: lexer: unexpected EOF\n",strlen("mysh: lexer: unexpected EOF\n"));
-                return NULL;
-            }
-            *text_of_input_ptr = merge_input_strings(*text_of_input_ptr , tmp_text);
-
-            if (*text_of_input_ptr == NULL) {
-                config.shell_status = 2;
-                errno = 2;
-                //если читаем с файла то сразу ошибка
-                write(STDERR_FILENO,"mysh: lexer: quote_error\n",strlen("mysh: lexer: quote_error\n"));
-                return NULL;                    // EOF \Ctrl-D 
-            }
-            goto start_of_tokenize;
+        free_tokens(array);
+        if(config.command_str == NULL){ 
+            config.shell_status = -3;
+            return NULL;
         }else{
             config.shell_status = 2;
-            free_tokens(array);
             write(STDERR_FILENO,"mysh: lexer: quote_error\n",strlen("mysh: lexer: quote_error\n"));
             return NULL;
         }
 }
-char *tokenise_commment( char **current, char **start){ //TokenArray *array,int val_len,
+char *tokenise_comment( char **current, char **start){ //TokenArray *array,int val_len,
     *start = *current;
     while(*(*current + 1) != '\0' && **current != '\n'){
         ++*current;
@@ -309,7 +286,7 @@ int tokenise_double_quote(char **current){
     }else{
         return -1;
     }
-    while(*(*current + 1) != '\0' && **current != '"'){    
+    while(**current != '\0' && *(*current + 1) != '\0' && **current != '"'){    
         if(**current == '\\' && (*(*current + 1) == '"' ||*(*current + 1) == '\\')){ // если встретили \", то пропускаем \ и продолжаем т.е пропуск "
             ++*current;
         } 
@@ -399,7 +376,10 @@ const char *GetTokenType(TokenType state) {
         case TOKEN_OR:              return "OR";  
         case TOKEN_REDIRECT_IN:     return "REDIRECT_IN";
         case TOKEN_REDIRECT_D_OUT:  return "REDIRECT_D_OUT";
-        case TOKEN_REDIRECT_OUT:    return "REDIRECT_OUT";
+        case TOKEN_REDIRECT_OUT:       return "REDIRECT_OUT";
+        case TOKEN_REDIRECT_IN_OUT:    return "TOKEN_REDIRECT_IN_OUT";
+        case TOKEN_REDIRECT_ERR_OUT:   return "REDIRECT_ERR_OUT";
+        case TOKEN_REDIRECT_ERR_D_OUT: return "REDIRECT_ERR_D_OUT";
         case TOKEN_OPEN_BRACKET:    return "OPEN_BRACKET";
         case TOKEN_CLOSE_BRACKET:   return "CLOSE_BRACKET";
         case TOKEN_NEWLINE:         return "NEWLINE";
@@ -408,21 +388,24 @@ const char *GetTokenType(TokenType state) {
 }
 const char *GetTokenValue(TokenType state) {
     switch (state) {
-        case TOKEN_WORD:            return "WORD";
-        case TOKEN_COMMENT:         return "COMMENT";
-        case TOKEN_PIPE:            return "|";
-        case TOKEN_ERROR_PIPE:      return "|&";
-        case TOKEN_BG:              return "&";
-        case TOKEN_SEQ:             return ";";
-        case TOKEN_AND:             return "&&";
-        case TOKEN_OR:              return "||";  
-        case TOKEN_REDIRECT_IN:     return "<";
-        case TOKEN_REDIRECT_D_OUT:  return ">>";
-        case TOKEN_REDIRECT_OUT:    return ">";
-        case TOKEN_OPEN_BRACKET:    return "(";
-        case TOKEN_CLOSE_BRACKET:   return ")";
-        case TOKEN_NEWLINE:         return "\\n";
-        default:                    return "UNKNOWN";
+        case TOKEN_WORD:              return "WORD";
+        case TOKEN_COMMENT:           return "COMMENT";
+        case TOKEN_PIPE:              return "|";
+        case TOKEN_ERROR_PIPE:        return "|&";
+        case TOKEN_BG:                return "&";
+        case TOKEN_SEQ:               return ";";
+        case TOKEN_AND:               return "&&";
+        case TOKEN_OR:                return "||";  
+        case TOKEN_REDIRECT_IN:       return "<";
+        case TOKEN_REDIRECT_D_OUT:    return ">>";
+        case TOKEN_REDIRECT_OUT:      return ">";
+        case TOKEN_REDIRECT_IN_OUT:   return "<>";
+        case TOKEN_REDIRECT_ERR_OUT:  return "&>";
+        case TOKEN_REDIRECT_ERR_D_OUT:return "&>>";
+        case TOKEN_OPEN_BRACKET:      return "(";
+        case TOKEN_CLOSE_BRACKET:     return ")";
+        case TOKEN_NEWLINE:           return "\\n";
+        default:                      return "UNKNOWN";
     }
 }
 // Копирование без кавычек и слэшей
@@ -526,18 +509,53 @@ TokenArray* merge_token_arrs(TokenArray *arr1, TokenArray *arr2){
     free_tokens(arr2);
     return arr1 ;
 }
+// TokenArray* read_rest_tokens(){
+//     *(current - 1) = '\0'; // отступаем на 1 символ и ставим конец всместо \    
+//     tmp_text = read_input(0);
+//     if(!tmp_text){ //EOF или sigint
+//         if(sigint_flag){ //если через ctrl-c то выхoд
+//             sigint_flag = 0;
+//             return NULL;
+//         }
+//         errno = 2;
+//         config.shell_status = 2;
+//         if(config.interactive){
+//             write(STDERR_FILENO,"mysh: lexer: unexpected EOF\n",strlen("mysh: lexer: unexpected EOF\n"));
+//             return NULL;
+//         }
+        
+//         return NULL;
+//     }
+    
+//     *text_of_input_ptr = merge_input_strings(*text_of_input_ptr , tmp_text);
+//     if (*text_of_input_ptr == NULL) {
+//         errno = 2;
+//         config.shell_status = 2;
+//         if(config.interactive){
+//             write(STDERR_FILENO,"mysh: lexer: allocation error\n",strlen("mysh: lexer: allocation error\n"));
+//         }
+//         return NULL;
+//     }
+//     goto start_of_tokenize; // запускаем все заново
 
+// }
 TokenArray* lexer_restart(TokenArray* old_head){
         char *text_of_input = NULL;
         TokenArray* head;
         if(config.interactive)
-            write(STDOUT_FILENO,"> ", 2);
-        if(!config.command_str)
-            text_of_input = read_input(0);
+            write(STDERR_FILENO,"> ", 2);
+        if(!config.command_str){ // не -c тогда дочитываем
+            do{
+                text_of_input = read_input(0);
+            }
+            while (text_of_input && text_of_input[0] =='\n'); // проверка на несколько \n
+                        
+            
+        }             
         
         if (text_of_input == NULL) {
             if(sigint_flag){ //если через ctrl-c то чистим всю комманду
-                free(old_head);
+                free_tokens(old_head);
                 sigint_flag = 0;
                 return NULL;
                 }

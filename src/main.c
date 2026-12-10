@@ -20,7 +20,7 @@ int main(int argc, char* argv[]) {
     config.dump_tokens = false;
     config.dump_ast = false;
     config.shell_status = 0;
-
+    config.in_subshell = false;
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--dump-tokens") == 0) {
             config.dump_tokens = true;
@@ -43,11 +43,11 @@ int main(int argc, char* argv[]) {
             child_catcher();
         
         if(config.interactive){
-            write(STDOUT_FILENO,"mysh",4);
+            write(STDERR_FILENO,"mysh",4);
             if (getcwd(dir, sizeof(dir)) != NULL) {
-                write(STDOUT_FILENO,dir, strlen(dir));
+                write(STDERR_FILENO,dir, strlen(dir));
             }
-            write(STDOUT_FILENO,"$ ", 2);
+            write(STDERR_FILENO,"$ ", 2);
         }
         config.shell_status = 0;
         if(config.command_str){
@@ -57,22 +57,35 @@ int main(int argc, char* argv[]) {
         }
 
         if (text_of_input == NULL) {
-            if(sigint_flag){ //если через ctrl-c то ввод нк закончился
+            if(sigint_flag){ //если через ctrl-c то ввод не закончился
                 sigint_flag = 0;
                 continue;
             }
             exit(config.last_status);                    // EOF \Ctrl-D         
         }
         head = tokenize(&text_of_input);
-        if(text_of_input)
-            free(text_of_input);
-                
-        if(head == NULL){
-            if(config.interactive){
-                continue;
+        if(config.shell_status == -3){
+            if(config.interactive)
+                write(STDERR_FILENO,"> ", 2);
+            
             }
-            free_jobs_array();
-            exit(2);
+        if(text_of_input)
+            free(text_of_input);        
+        
+        if(head == NULL){   
+            if(config.shell_status == 2){ //если ошибка то сохраняем статус и выход\продолжение
+                config.last_status = 2;
+                if(config.interactive){
+                    continue;
+                }
+                free_jobs_array();
+                exit(2);
+            }else{
+                if(!config.command_str)  // проверка на -с
+                    continue;
+                free_jobs_array();
+                exit(config.last_status);
+            }
         }
         if(config.dump_tokens){
             print_tokens(head);
@@ -89,12 +102,18 @@ int main(int argc, char* argv[]) {
         root = parse_tokens(head);
         free_tokens(head);
         if(root == NULL){
-            if(config.interactive)
-                continue;
-            
-            if(config.shell_status == 2){
+            if(config.shell_status == 2){ //если ошибка то сохраняем статус и выход\продолжение
+                config.last_status = 2;
+                if(config.interactive){
+                    continue;
+                }
                 free_jobs_array();
                 exit(2);
+            }else{
+                if(!config.command_str)  // проверка на -с
+                    continue;
+                free_jobs_array();
+                exit(config.last_status);
             }
             return 1;
         }

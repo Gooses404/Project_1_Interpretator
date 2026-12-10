@@ -35,7 +35,7 @@ char* read_input(int fd){
                 if(sigint_flag){ //если через ctrl-c то чистим всю комманду и выходим 
                     free(text_of_input);
                     //sigint_flag = 0 ;
-                    write(STDOUT_FILENO,"\n",1);
+                    write(STDERR_FILENO,"\n",1);
                     return NULL;
                 }
                 continue; // Прерывание сигналом 

@@ -3,6 +3,7 @@
 #define JOBS_H
 
 #include "commands.h"
+#include "ast.h"
 #define JOB_TABLE_INITIAL_SIZE 8
 #define JOB_PROCESS_INITIAL_SIZE 4
 
@@ -45,14 +46,27 @@ Job *Resize_Job_Array(int size);
 
 void free_jobs_array();
 /////////////////////////
-JobArr* AddJob(pid_t pgit, pid_t *pr_pids , int pr_count, char* command, int *id);
+int AddJob(pid_t pgit, pid_t *pr_pids , int pr_count, char* command);
+int AddSTPJob(pid_t pgit, pid_t *pr_pids , int pr_count, ASTNode *ast);
+
 int RemoveJob(int id);
 
-int SetJobStatus(int id,ProccesState pr_state);
-int SetJobPrStatus(int id, pid_t pr_pid,ProccesState pr_state);
+int SetJobStatus(int id,int pr_status);
+int SetJobPrState(int id, pid_t pr_pid,ProccesState pr_state);
+int SetJobPrStatus(int id, pid_t pr_pid,int pr_status);
 ProccesState UpdateJobStatus(int id);
 
+const char * GetCommandWithId(int id);
+JobProcessArr* GetProcessesWithId(int id);
+pid_t GetPgitWithId(int id);
+int GetStatusWithId(int id);
+int GetStateWithId(int id);
+int GetJobsCount();
+
 int FindJobWithPid(pid_t pr_pid);
+int FindJobBySpec(const char *spec);
+int SetCurJob(int id);
+int SetPrevJob(int id);
 ///////////////////////
 JobProcessArr *CreateJobProcessArray();
 JobProcessArr *AddJobProcess(JobProcessArr *arr , pid_t pid);

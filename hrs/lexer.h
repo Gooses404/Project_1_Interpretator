@@ -13,9 +13,13 @@ typedef enum TokenType{
     TOKEN_REDIRECT_IN,   
     TOKEN_REDIRECT_D_OUT,   
     TOKEN_REDIRECT_OUT, 
+    TOKEN_REDIRECT_IN_OUT, 
+    TOKEN_REDIRECT_ERR_OUT, 
+    TOKEN_REDIRECT_ERR_D_OUT, 
     TOKEN_OPEN_BRACKET,  
     TOKEN_CLOSE_BRACKET,
     TOKEN_NEWLINE,  
+
 } TokenType;
 
 
@@ -53,7 +57,7 @@ void free_tokens(TokenArray *list);
 
 
 TokenArray* tokenize(char **text_of_input);
-char *tokenise_commment(char **current, char **start);
+char *tokenise_comment(char **current, char **start);
 int tokenise_single_quote(char **current);
 int tokenise_double_quote(char **current);
 char *strncpy_no_quotes(const char *old_value, int old_value_lenght);
