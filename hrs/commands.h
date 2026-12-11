@@ -10,6 +10,8 @@
 #include <error.h>
 #include <errno.h>
 #include <sys/wait.h>
+#include "lexer.h"
+#include "ast.h"
 /*
 shell_status = -4 - требуется дочитка для парсера
 shell_status = -3 - требуется дочитка для лексера
@@ -29,6 +31,7 @@ typedef struct {
     int shell_status;
     int last_status;
     const char *command_str;
+    bool is_stp_jobs_warned;
 } ShellConfig;
 extern ShellConfig config;
 
@@ -53,6 +56,8 @@ char* Resize_char(char* input, int size);
 
 char* read_input(int fd);
 char *merge_input_strings(char *s1, char *s2 );
+TokenArray* tokenize_cycle(char **text_of_input_ptr);
+ASTNode* parse_cycle(TokenArray **head_ptr);
 void reader_test_mode();
 
 //////////////////////

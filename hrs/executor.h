@@ -7,11 +7,14 @@
 #include "commands.h"
 
 #define SIZE_OF_PIPES 2
-
+/*char is_in_pipeline :
+1) 0 - false
+2) 1 - pipelene
+3) 2 - ERR_pipelene*/
 int executer(ASTNode *ast);
-int execute_node(ASTNode *ast, bool is_bg ,bool is_in_pipeline);
-int execute_command(ASTNode *ast, bool is_bg, bool is_in_pipeline);
-int execute_subshell(ASTNode *ast, bool is_bg, bool is_in_pipeline);
+int execute_node(ASTNode *ast, bool is_bg ,char is_in_pipeline);
+int execute_command(ASTNode *ast, bool is_bg, char is_in_pipeline);
+int execute_subshell(ASTNode *ast, bool is_bg, char is_in_pipeline);
 int execute_pipeline(ASTNode *ast,bool is_bg);
 int redirect(ASTNode *ast);
 
@@ -33,6 +36,9 @@ int myth_fg(char **argv);
 int myth_bg(char **argv);
 int myth_kill(char **argv);
 int myth_wait(char **argv);
+int myth_exec(char **argv);
+int myth_umask(char **argv);
+int myth_disown(char **argv);
 
 
 

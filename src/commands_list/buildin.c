@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <sys/stat.h>
 #include "commands.h"
 #include "executor.h"
 
@@ -14,17 +15,22 @@ int myth_pwd(char **argv){
     } else {
         fprintf(stderr, "mysh: pwd: %s\n", strerror(errno));
         return 1;
-
+        
     }
     return 0;
 }
 //ошибка при отрицательном коде возврата
 int myth_exit(char **argv){
-    if(config.interactive)
-        write(STDOUT_FILENO,"logout\n",7);
+    if(StoppedJobCount() != 0 && !config.is_stp_jobs_warned){
+        fprintf(stderr,"mysh: exit: There are stopped jobs\n");
+        config.is_stp_jobs_warned = true;
+        return -1;
+    }
     if (!argv || !argv[1]) {
         return config.last_status;
     }
+    if(config.interactive)
+        write(STDOUT_FILENO,"logout\n",7);
     char *check = NULL;
     strtol(argv[1],&check,10);// приводим строку к десятичному числу
 
@@ -148,22 +154,32 @@ int myth_jobs(char **argv){
     return 0;
 }
 //Может выполняться только при config.interactive == true и config.in_subshell == false
+//1 при ошибке
 int myth_fg(char **argv){
     if (!argv || !argv[0]) {
         return 1;
     }
     int id = FindJobBySpec(argv[1]);
     pid_t pr_pgid = GetPgitWithId(id);
+    if(pr_pgid < 0){
+        fprintf(stderr, "mysh: fg: %d: no such job\n", id);
+        return 1;
+    }
     tcsetpgrp(config.tty, pr_pgid);
     kill(-pr_pgid, SIGCONT); // продолжаем процесс
     SetJobStatus(id,RUNNING);
+    fprintf(stdout,"%s\n", GetCommandWithId(id));
+    fflush(stdout);
     int tmp_status = decode_wait(-pr_pgid);
-    if(config.shell_status == -2){
-        SetJobStatus(id,STOPPED);        
-    config.shell_status = 0;
-    }   
     tcsetpgrp(config.tty, getpgrp());//возвращаем терминал
-
+    if(config.shell_status == -2){
+        SetJobStatus(id,STOPPED);
+        SetCurJob(id);        
+        config.shell_status = 0;
+        return 0;
+    }   
+    RemoveJob(id);
+    
     return tmp_status;
 }
 //Может выполняться только при config.interactive == true и config.in_subshell == false
@@ -172,10 +188,13 @@ int myth_bg(char **argv){
         return 1;
     }
     int id = FindJobBySpec(argv[1]);
+    if(id == 0)
+        return 1;
     JobProcessArr* processes= GetProcessesWithId(id);
     //выставляем вручную каждому процессу статус 
     for(int i = 0 ;i < processes->cur_index ; i++){
-        processes->head[i].state = RUNNING;
+        if(processes->head[i].state == STOPPED)
+            processes->head[i].state = RUNNING;
     }
     UpdateJobStatus(id);
     fprintf(stdout,"[%d]+ %s &\n",id,GetCommandWithId(id));
@@ -271,145 +290,96 @@ int myth_kill(char **argv){
     return ret;
 }
 
-static bool has_running_jobs(void){
-    int count = GetJobsCount();
-    for (int id = 1; id <= count; ++id) {
-        if (GetStateWithId(id) == RUNNING) {
-            return true;
-        }
-    }
-    return false;
-}
-
-static pid_t wait_checked(pid_t target, int *raw_status, bool *interrupted){
-    *interrupted = false;
-    pid_t p;
-    while ((p = waitpid(target, raw_status, WUNTRACED)) < 0) {
-        if (errno == EINTR) {
-            if (sigint_flag) {
-                sigint_flag = 0;
-                *interrupted = true;
-                return -1;
-            }
-            continue;
-        }
-        return -1;
-    }
-    return p;
-}
-
-static ProccesState record_process_result(int id, pid_t pid, int raw_status, int decoded_status){
-    if (WIFSTOPPED(raw_status)) {
-        SetJobPrState(id, pid, STOPPED);
-    } else {
-        SetJobPrState(id, pid, DONE);
-    }
-    SetJobPrStatus(id, pid, decoded_status);
-    return UpdateJobStatus(id);
-}
-
-static int wait_all_jobs(void){
-    if (wait_flag) {
-        child_catcher();
-    }
-    while (has_running_jobs()) {
-        int raw_status = 0;
-        bool interrupted = false;
-        pid_t p = wait_checked(-1, &raw_status, &interrupted);
-        if (interrupted) {
-            return 128 + SIGINT;
-        }
-        if (p <= 0) {
-            break;
-        }
-        int id = FindJobWithPid(p);
-        if (id > 0) {
-            int st = decode_status(raw_status);
-            if (record_process_result(id, p, raw_status, st) == DONE) {
-                RemoveJob(id);
-            }
-        }
-    }
-    return 0;
-}
-
-static int wait_job_id(int id){
-    pid_t pgid = GetPgitWithId(id);
-    if (pgid <= 0) {
-        return 127;
-    }
-    while (GetStateWithId(id) == RUNNING) {
-        int raw_status = 0;
-        bool interrupted = false;
-        pid_t p = wait_checked(-pgid, &raw_status, &interrupted);
-        if (interrupted) {
-            return 128 + SIGINT;
-        }
-        if (p <= 0) {
-            break;
-        }
-        int st = decode_status(raw_status);
-        record_process_result(id, p, raw_status, st);
-    }
-    /* Сохраняем status процесса до RemoveJob, так как RemoveJob очищает запись */
-    int status = GetStatusWithId(id);
-    if (GetStateWithId(id) == DONE) {
-        RemoveJob(id);
-    }
-    return (status >= 0) ? status : 0;
-}
-
-static int wait_single_pid(pid_t pid){
-    int id = FindJobWithPid(pid);
-    if (id > 0) {
-        JobProcessArr *procs = GetProcessesWithId(id);
-        if (procs) {
-            for (int i = 0; i < procs->cur_index; ++i) {
-                if (procs->head[i].pid == pid && procs->head[i].state == DONE) {
-                    return procs->head[i].status;
-                }
-            }
-        }
-    }
-
-    int raw_status = 0;
-    bool interrupted = false;
-    pid_t p = wait_checked(pid, &raw_status, &interrupted);
-    if (interrupted) {
-        return 128 + SIGINT;
-    }
-    if (p <= 0) {
-        fprintf(stderr, "mysh: wait: pid %d is not a child of this shell\n", (int)pid);
-        return 127;
-    }
-
-    int st = decode_status(raw_status);
-    if (id > 0) {
-        if (record_process_result(id, p, raw_status, st) == DONE) {
-            RemoveJob(id);
-        }
-    }
-    return st;
-}
 
 int myth_wait(char **argv){
     if (!argv || !argv[0]) {
         return 1;
     }
-    if (!argv[1]) {
-        return wait_all_jobs();
+    if (!argv[1]) { // ждем все работы
+        if (wait_flag) {
+            child_catcher();
+        }
+        while (RunningJobCount() > 0) {
+            int raw_status = 0;
+            pid_t pr_pid = waitpid(-1, &raw_status, WUNTRACED);
+            if (pr_pid < 0) {
+                if (errno == EINTR) {
+                    if (sigint_flag) {
+                        sigint_flag = 0;
+                        return 128 + SIGINT; // по тз
+                    }
+                    continue;
+                }
+                break;
+            }
+            int id = FindJobWithPid(pr_pid);
+            if (id > 0) {
+                int st = decode_status(raw_status);
+                if(WIFSTOPPED(raw_status)){
+                    SetJobPrState(id, pr_pid, STOPPED);
+                }else{
+                    SetJobPrState(id, pr_pid, DONE);
+                }
+                SetJobPrStatus(id, pr_pid, st);
+                if (UpdateJobStatus(id) == DONE) {
+                    RemoveJob(id);
+                }
+            }
+        }
+        return 0;
     }
 
     int last_status = 0;
-    for (int i = 1; argv[i] != NULL; ++i) {
+    for (int i = 1; argv[i] != NULL; ++i) { // смотрим каждый аргумент
         if (argv[i][0] == '%') {
             int id = FindJobBySpec(argv[i]);
-            if (id <= 0) {
+            pid_t pgid = GetPgitWithId(id);
+            if (pgid <= 0) {
                 fprintf(stderr, "mysh: wait: %s: no such job\n", argv[i]);
                 last_status = 127;
                 continue;
             }
-            last_status = wait_job_id(id);
+            JobProcessArr *procs = GetProcessesWithId(id);
+            int proc_idx = 0;
+            while (GetStateWithId(id) == RUNNING) {
+                pid_t target = -pgid;
+                if (!config.interactive || config.in_subshell) {
+                    while (procs && proc_idx < procs->cur_index &&
+                           procs->head[proc_idx].state != RUNNING) {
+                        ++proc_idx;
+                    }
+                    if (!procs || proc_idx >= procs->cur_index) {
+                        break;
+                    }
+                    target = procs->head[proc_idx].pid;
+                }
+                int raw_status = 0;
+                pid_t p = waitpid(target, &raw_status, WUNTRACED);
+                if (p < 0) {
+                    if (errno == EINTR) {
+                        if (sigint_flag) {
+                            sigint_flag = 0;
+                            return 128 + SIGINT;
+                        }
+                        continue;
+                    }
+                    if (target > 0) {
+                        ++proc_idx;
+                        continue;
+                    }
+                    break;
+                }
+                int st = decode_status(raw_status);
+                SetJobPrState(id, p, WIFSTOPPED(raw_status) ? STOPPED : DONE);
+                SetJobPrStatus(id, p, st);
+                UpdateJobStatus(id);
+            }
+            //  Сохраняем status процесса до RemoveJob, так как RemoveJob очищает запись 
+            int status = GetStatusWithId(id);
+            if (GetStateWithId(id) == DONE) {
+                RemoveJob(id);
+            }
+            last_status = (status >= 0) ? status : 0;
         } else {
             char *endptr = NULL;
             long val = strtol(argv[i], &endptr, 10);
@@ -418,11 +388,142 @@ int myth_wait(char **argv){
                 last_status = 2;
                 continue;
             }
-            last_status = wait_single_pid((pid_t)val);
-        }
-        if (last_status == 128 + SIGINT) {
-            return last_status;
+            pid_t pid = (pid_t)val;
+            int id = FindJobWithPid(pid);
+            bool already_done = false;
+            if (id > 0) {
+                JobProcessArr *procs = GetProcessesWithId(id);
+                if (procs) {
+                    for (int j = 0; j < procs->cur_index; ++j) {
+                        if (procs->head[j].pid == pid && procs->head[j].state == DONE) {
+                            last_status = procs->head[j].status;
+                            already_done = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (already_done) {
+                continue;
+            }
+
+            int raw_status = 0;
+            pid_t p;
+            while ((p = waitpid(pid, &raw_status, WUNTRACED)) < 0) {
+                if (errno == EINTR) {
+                    if (sigint_flag) {
+                        sigint_flag = 0;
+                        return 128 + SIGINT;
+                    }
+                    continue;
+                }
+                break;
+            }
+            if (p <= 0) {
+                fprintf(stderr, "mysh: wait: pid %d is not a child of this shell\n", (int)pid);
+                last_status = 127;
+                continue;
+            }
+            int st = decode_status(raw_status);
+            if (id > 0) {
+                SetJobPrState(id, p, WIFSTOPPED(raw_status) ? STOPPED : DONE);
+                SetJobPrStatus(id, p, st);
+                if (UpdateJobStatus(id) == DONE) {
+                    RemoveJob(id);
+                }
+            }
+            last_status = st;
         }
     }
     return last_status;
+}
+
+int myth_exec(char **argv){
+    if(!argv || !argv[0]){
+        return 1;
+    }
+    if(!argv[1]){
+        return 0;
+    }
+
+    reset_child_signals();
+    execvp(argv[1], &argv[1]);
+
+    int err = errno;
+    init_shell_signals();
+    fprintf(stderr, "mysh: exec: %s: %s\n", argv[1], strerror(err));
+    if(err == ENOENT){
+        return 127;
+    }
+    return 126;
+}
+
+int myth_umask(char **argv){
+    if(!argv || !argv[0]){
+        return 1;
+    }
+    if(!argv[1]){
+        mode_t mask = umask(0);
+        umask(mask);
+        fprintf(stdout, "%04o\n", (unsigned int)mask);
+        fflush(stdout);
+        return 0;
+    }
+
+    char *check = NULL;
+    long val = strtol(argv[1], &check, 8); // приводим строку к восьмеричному числу
+    if((check && *check != '\0')
+     || argv[1][0] == '\0'
+     || val < 0 || val > 0777){
+        fprintf(stderr, "mysh: umask: %s: octal number out of range\n", argv[1]);
+        return 1;
+    }
+
+    if(argv[2]){
+        fprintf(stderr, "mysh: umask: too many arguments\n");
+        return 1;
+    }
+
+    umask((mode_t)val);
+    return 0;
+}
+
+int myth_disown(char **argv){
+    if(!argv || !argv[0]){
+        return 1;
+    }
+    if(!argv[1]){
+        int id = FindJobBySpec(NULL);
+        if(id <= 0 || GetPgitWithId(id) <= 0){
+            fprintf(stderr, "mysh: disown: current: no such job\n");
+            return 1;
+        }
+        RemoveJob(id);
+        return 0;
+    }
+
+    if(strcmp(argv[1], "-a") == 0){
+        if(argv[2]){
+            fprintf(stderr, "mysh: disown: too many arguments\n");
+            return 1;
+        }
+        for(int id = GetJobsCount(); id >= 1; --id){
+            if(GetPgitWithId(id) > 0){
+                RemoveJob(id);
+            }
+        }
+        return 0;
+    }
+
+    int ret = 0;
+    for(int i = 1; argv[i] != NULL; ++i){
+        int id = FindJobBySpec(argv[i]);
+        if(id <= 0 || GetPgitWithId(id) <= 0){
+            fprintf(stderr, "mysh: disown: %s: no such job\n", argv[i]);
+            ret = 1;
+            continue;
+        }
+        RemoveJob(id);
+    }
+    return ret;
 }

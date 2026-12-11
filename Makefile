@@ -1,6 +1,7 @@
 CC ?= gcc
 CFLAGS = -Wall -Wextra -std=c23 -D_POSIX_C_SOURCE=200809L -Isrc -Ihrs -Isrc/reader
 TARGET = mysh
+BUILD_DIR = build
 
 SRCS = src/main.c \
        src/commands.c \
@@ -8,13 +9,12 @@ SRCS = src/main.c \
        src/reader/parser.c \
        src/executor.c \
        src/signals.c \
-	   src/commands_list/buildin.c\
-       src/jobs.c\
+       src/commands_list/buildin.c \
+       src/jobs.c
 
+OBJS = $(patsubst %.c,$(BUILD_DIR)/%.o,$(SRCS))
 
-OBJS = $(SRCS:.c=.o)
-
-.PHONY: all debug clean run
+.PHONY: all debug clean run testrun
 
 # Стандартная сборка с оптимизацией
 all: CFLAGS += -O2
@@ -27,7 +27,8 @@ debug: clean $(TARGET)
 $(TARGET): $(OBJS)
 	$(CC) $(CFLAGS) $^ -o $@
 
-%.o: %.c
+$(BUILD_DIR)/%.o: %.c
+	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 run: $(TARGET)
@@ -35,4 +36,4 @@ run: $(TARGET)
 testrun: $(TARGET)
 	./$(TARGET) --dump-ast --dump-tokens
 clean:
-	rm -f $(OBJS) $(TARGET)
+	rm -rf $(BUILD_DIR)/src $(OBJS) $(TARGET)

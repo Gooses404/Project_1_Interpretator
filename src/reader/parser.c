@@ -36,6 +36,12 @@ ASTNode* parse_tokens(TokenArray *tokens){
     }
     //printf("POS:%d SIZE:%d\n",token_array_pos,tokens->cur_index);
     //Доводим каретку если это \n
+    if(parser_errno & CONTINUE_ERROR){
+        free_ast(root);
+        config.shell_status = -4;
+        return NULL;
+        
+    }
     if(token_array_pos < tokens->cur_index && tokens->head[token_array_pos].type == TOKEN_NEWLINE)
         ++token_array_pos;
     //Поскольку только при ошибке он будет отличатся от реального количеста элементов в массиве
@@ -46,19 +52,8 @@ ASTNode* parse_tokens(TokenArray *tokens){
         free_ast(root);
         return NULL;
     }
-    // Отлавливаем ошибку , выводим сообщение и очищеам дерево   
     
-    if(parser_errno & CONTINUE_ERROR){
-            free_ast(root);
-            tokens = lexer_restart(tokens);
-            root = parse_tokens(tokens);
-            if(root == NULL){
-                node_count = 0;
-                config.shell_status = 2;
-                return NULL;
-            }
-        }
-
+    config.shell_status = 0;
     return root;
 }
 ASTNode* parse_list(TokenArray *tokens){
@@ -207,6 +202,13 @@ ASTNode* parse_simple(TokenArray *tokens){
         if(node->args != NULL){
             node->args->args_arr[node->args->args_count] = NULL;
         }
+        //По новому тз перенаправление без команды это ошибка
+        if((node->args == NULL || node->args->args_count == 0) && node->redir != NULL){
+            errno = 2;
+            parser_errno |= REDIR_ERROR;
+            free_ast(node);
+            return NULL;
+        }
         return node;
 
 
@@ -216,9 +218,9 @@ ASTNode* parse_simple(TokenArray *tokens){
         ++node_count;
         node->left = parse_list(tokens); // subshell идет в left
         if(token_array_pos < tokens->cur_index && tokens->head[token_array_pos].type == TOKEN_NEWLINE && !config.command_str){
-            tokens->head[token_array_pos].type = TOKEN_SEQ;
             parser_errno |= CONTINUE_ERROR;
-            return node;    
+            free_ast(node);
+            return NULL;    
         }
         if(node->left == NULL){
             if(parser_errno == 0 ){
@@ -589,3 +591,4 @@ void parser_test_mode(){
     free_ast(root);
     free_tokens(head);
 }
+

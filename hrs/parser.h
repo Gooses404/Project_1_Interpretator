@@ -11,8 +11,6 @@
 #define CONTINUE_ERROR 0b01000
 #define UNEXPECTED_EOF_ERROR  0b10000
 
-
-
 ASTNode* parse_tokens(TokenArray *tokens);
 ASTNode* parse_list(TokenArray *tokens);
 ASTNode* parse_and_or(TokenArray *tokens);

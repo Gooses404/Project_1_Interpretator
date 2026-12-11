@@ -18,6 +18,5 @@ void sigchld_handler(int sig);
 // void sigttou_handler(int sig);
 
 int child_catcher();
-
 int parse_signal(const char *str);
 #endif

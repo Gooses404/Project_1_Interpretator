@@ -35,22 +35,24 @@ void reset_child_signals(){
 
 }   
 void sigint_handler(int sig) {
+    int saved_errno = errno;
     sigint_flag = 1;
     (void)sig;
-    //write(STDOUT_FILENO,"KILL",4);
+    errno = saved_errno;
     return;
 }
 void sigchld_handler(int sig) {
+    int saved_errno = errno;
     wait_flag++;
     (void)sig;
     //write(STDOUT_FILENO,"KILL",4);
+    errno = saved_errno;
     return;
 }
 
 int child_catcher(){
     int raw_status = 0;
     int tmp = 0;
-    int saved_errno;
     while ((tmp = waitpid(-1, &raw_status, WNOHANG | WUNTRACED)) > 0){
         if(tmp < 1)
             return 1;
@@ -65,7 +67,6 @@ int child_catcher(){
         if(UpdateJobStatus(id) == DONE){
             RemoveJob(id);
         }
-        saved_errno = decode_status(raw_status);
     }
     wait_flag = 0;
     return decode_status(raw_status);
@@ -107,3 +108,6 @@ int parse_signal(const char *str){
     }
     return -1;
 }
+
+
+

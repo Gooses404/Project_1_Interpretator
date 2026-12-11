@@ -251,6 +251,8 @@ ProccesState UpdateJobStatus(int id){
             Table->head[id - 1].state = STOPPED;
         }else if(done_count == Table->head[id-1].processes->cur_index){ // каждая команда закончена
             Table->head[id - 1].state = DONE;
+        }else{
+            Table->head[id - 1].state = RUNNING;
         }
         return Table->head[id - 1].state;
     }
@@ -332,6 +334,8 @@ int SetCurJob(int id){
     if(!Table || !Table->head || id <= 0 || id > Table->cur_index){
         return 1;
     }
+    if(id == current_job_id) 
+        return 0;
     int tmp = current_job_id; 
     current_job_id = id;
     prev_job_id = tmp;
@@ -346,6 +350,9 @@ int SetPrevJob(int id){
 }
 
 int FindJobBySpec(const char *spec){
+    if(!Table || !Table->head){
+        return 0;
+    }
     if(spec == NULL
     || strcmp(spec,"%") == 0
     || strcmp(spec,"%+") == 0){
@@ -404,4 +411,45 @@ JobProcess *Resize_JobProcess_Array(JobProcessArr *arr,int size){
         exit(1);
     }
     return new_head;
+}
+int RunningJobCount(){
+    if(!Table || !Table->head){
+        return 0;
+    }
+    int n = 0;
+    for (int id = 1; id <= Table->cur_index; ++id) {
+        if (GetStateWithId(id) == RUNNING) {
+            n++;
+        }
+    }
+    return n;
+}
+int StoppedJobCount(){
+    if(!Table || !Table->head){
+        return 0;
+    }
+    int n = 0;
+    for (int id = 1; id <= Table->cur_index; ++id) {
+        if (GetStateWithId(id) == STOPPED) {
+            n++;
+        }
+    }
+    return n;
+}
+//рассылать живым заданиям SIGHUP и SIGCONT остановленным
+void term_alarm(){
+    if(!Table || !Table->head || !config.interactive || config.in_subshell){
+        return ;
+    }
+    for(int i = 0 ; i < Table->cur_index ; ++i){
+        if(!Table->head[i].processes ||!Table->head[i].processes->head){
+            continue;
+        }
+        for(int j = 0 ; j < Table->head[i].processes->cur_index ; ++j){
+            kill(Table->head[i].processes->head[j].pid , SIGHUP);
+            if(Table->head[i].processes->head[j].state == STOPPED){
+                kill(Table->head[i].processes->head[j].pid , SIGCONT);
+            }
+        }
+    }
 }

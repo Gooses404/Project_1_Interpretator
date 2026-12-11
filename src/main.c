@@ -21,6 +21,7 @@ int main(int argc, char* argv[]) {
     config.dump_ast = false;
     config.shell_status = 0;
     config.in_subshell = false;
+    config.is_stp_jobs_warned = false;
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--dump-tokens") == 0) {
             config.dump_tokens = true;
@@ -61,14 +62,11 @@ int main(int argc, char* argv[]) {
                 sigint_flag = 0;
                 continue;
             }
+            term_alarm();
+            free_jobs_array();
             exit(config.last_status);                    // EOF \Ctrl-D         
         }
-        head = tokenize(&text_of_input);
-        if(config.shell_status == -3){
-            if(config.interactive)
-                write(STDERR_FILENO,"> ", 2);
-            
-            }
+        head = tokenize_cycle(&text_of_input);
         if(text_of_input)
             free(text_of_input);        
         
@@ -81,6 +79,10 @@ int main(int argc, char* argv[]) {
                 free_jobs_array();
                 exit(2);
             }else{
+                if(sigint_flag){ //если через ctrl-c то ввод не закончился
+                    sigint_flag = 0;
+                    continue;
+                }
                 if(!config.command_str)  // проверка на -с
                     continue;
                 free_jobs_array();
@@ -94,14 +96,19 @@ int main(int argc, char* argv[]) {
                 if(config.command_str == NULL){ //значит без флага -c
                     continue; //без exec по тз
                 }else{
+                    free_jobs_array();
                     return 0;
                 }
             }
         }
 
-        root = parse_tokens(head);
+        root = parse_cycle(&head);
         free_tokens(head);
         if(root == NULL){
+            if(sigint_flag){ //если через ctrl-c то ввод не закончился
+                sigint_flag = 0;
+                continue;
+            }
             if(config.shell_status == 2){ //если ошибка то сохраняем статус и выход\продолжение
                 config.last_status = 2;
                 if(config.interactive){
@@ -115,7 +122,6 @@ int main(int argc, char* argv[]) {
                 free_jobs_array();
                 exit(config.last_status);
             }
-            return 1;
         }
         if(config.dump_ast){
             print_ast(root, 0);
@@ -123,6 +129,7 @@ int main(int argc, char* argv[]) {
             if(config.command_str == NULL){ //значит без флага -c
                 continue; //без exec по тз
             }else{
+                free_jobs_array();
                 return 0;
             }
         }
@@ -137,6 +144,7 @@ int main(int argc, char* argv[]) {
         config.last_status = res;
         
         if(config.command_str){
+            free_jobs_array();
             return config.last_status;    
         }
     }

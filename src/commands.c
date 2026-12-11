@@ -1,5 +1,7 @@
 
 #include "commands.h"
+#include "lexer.h"
+#include "parser.h"
 char* Resize_char(char* input, int size){
     char* new_input = (char*)realloc(input, size * sizeof(char));
     if (new_input == NULL) {    
@@ -114,4 +116,71 @@ int decode_status(int raw_status){
         return 128 + WSTOPSIG(raw_status);
     }
     return 1;
+}
+
+TokenArray* tokenize_cycle(char **text_of_input_ptr){
+    
+    TokenArray* head = tokenize(text_of_input_ptr);
+    while(config.shell_status == -3){
+        if (config.interactive)
+             write(STDERR_FILENO, "> ", 2);
+        char* tmp_text = read_input(0);
+        if(!tmp_text){ //EOF или sigint
+            if(sigint_flag){ //если через ctrl-c то выхoд
+                //sigint_flag = 0;
+                return NULL;
+            }
+            config.shell_status = 2;
+            write(STDERR_FILENO,"mysh: lexer: unexpected EOF\n",strlen("mysh: lexer: unexpected EOF\n"));
+            return NULL;        
+        }
+        
+        *text_of_input_ptr = merge_input_strings(*text_of_input_ptr , tmp_text);
+        if (*text_of_input_ptr == NULL) {
+            errno = 2;
+            config.shell_status = 2;
+            if(config.interactive){
+                write(STDERR_FILENO,"mysh: lexer: allocation error\n",strlen("mysh: lexer: allocation error\n"));
+            }
+            return NULL;
+        }
+        head = tokenize(text_of_input_ptr);
+    }
+    return head;
+}
+
+ASTNode* parse_cycle(TokenArray **head_ptr){
+    ASTNode *root = parse_tokens(*head_ptr);
+    TokenArray *new_head;
+    while(config.shell_status == -4){
+        if (config.interactive)
+             write(STDERR_FILENO, "> ", 2);
+        char *tmp_text = read_input(0);
+        if(!tmp_text){ //EOF или sigint
+            if(sigint_flag){ //если через ctrl-c то выхoд
+                //sigint_flag = 0;
+                return NULL;
+            }
+            config.shell_status = 2;
+            write(STDERR_FILENO,"mysh: lexer: unexpected EOF\n",strlen("mysh: lexer: unexpected EOF\n"));
+            return NULL;        
+        }
+
+        new_head = tokenize_cycle(&tmp_text);
+        free(tmp_text);
+        if (new_head == NULL) {
+            if(config.shell_status == 0){
+                config.shell_status = -4;
+                continue;
+            }
+            if(sigint_flag){ //если через ctrl-c то выхoд
+                return NULL;
+            }
+            return NULL;
+        }
+        *head_ptr = merge_token_arrs(*head_ptr,new_head);
+        root = parse_tokens(*head_ptr);
+    }
+    return root;
+
 }

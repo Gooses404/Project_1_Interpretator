@@ -61,7 +61,10 @@ JobProcessArr* GetProcessesWithId(int id);
 pid_t GetPgitWithId(int id);
 int GetStatusWithId(int id);
 int GetStateWithId(int id);
+
 int GetJobsCount();
+int RunningJobCount();
+int StoppedJobCount();
 
 int FindJobWithPid(pid_t pr_pid);
 int FindJobBySpec(const char *spec);
@@ -76,5 +79,7 @@ void print_jobs();
 JobProcess *Resize_JobProcess_Array(JobProcessArr *arr,int size);
 JobProcess * CreateJobProcess(pid_t pid);
 void free_jobprocess_array(JobProcessArr *arr);
+
+void term_alarm();
 
 #endif

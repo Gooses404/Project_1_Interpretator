@@ -69,6 +69,5 @@ Token* Resize_Token_Array(Token* token, int size);
 // сливает второй массив токенов в первый
 TokenArray*  merge_token_arrs(TokenArray *arr1,TokenArray *arr2);
 
-TokenArray*  lexer_restart(TokenArray *old_head);
 TokenArray * lexer_test_mode();
 #endif

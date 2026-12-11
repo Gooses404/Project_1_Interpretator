@@ -30,7 +30,6 @@ TokenArray* tokenize(char **text_of_input_ptr){
     if(text_of_input_ptr == NULL){
         return NULL;
     }
-    char *tmp_text;
     char *text_of_input = *text_of_input_ptr;
     //printf("Tokenize start\n");
     char *current = text_of_input, *start = text_of_input;
@@ -48,18 +47,22 @@ TokenArray* tokenize(char **text_of_input_ptr){
             state = NORMAL;
             //значит ввели \\n и нужно дочитать ввод
             if(*current == '\n'){ 
-                if(*(current + 1) == '\0'){ //строка получена через read_input 
-                    *(current - 1) = '\0'; //замена \ на \0
+                if(*(current + 1) == '\0'){         //строка получена через read_input 
+                    *(current - 1) = '\0';          //замена \ на \0
 
-                    if(config.command_str ){ //-c и закончилось
-                        *(current) = *(current - 2) ;   //ставим current на последний пред\0                      
+                    if(config.command_str){         //-c и закончилось
+                        if(*start > *(current - 2)){  // граничный случай если это в самом начале
+                            config.shell_status = 0;
+                            return NULL;
+                        }
+                        *(current) = *(current - 2);   //ставим current на последний пред\0                      
                     }else{
                         free_tokens(array); // Будем токенезировать заново в любом случае
                         config.shell_status = -3;
                         return NULL;
                     }
 
-                }else{ //возможно только с флагом -c
+                }else{                  //возможно только с флагом -c
                     free_tokens(array); // Будем токенезировать заново в любом случае
                     //Сдвигаем всю строку после \\n на 2 назад 
                     memmove(current - 1, current + 1, strlen(current + 1) + 1); //+1 в конце для \0
@@ -78,7 +81,7 @@ TokenArray* tokenize(char **text_of_input_ptr){
             }
         }else if (*current == '#' && ( current == start || check_meta(*(current - 1)))){ // проверка что в начале слова
             tokenise_comment(&current, &start); 
-            if(*(current + 1 ) == '\0' ){
+            if(*(current + 1 ) == '\0' && *current != '\n'){
                 ++current;
                 continue;
             }
@@ -92,8 +95,6 @@ TokenArray* tokenize(char **text_of_input_ptr){
         }else if(*current == '"'){
            result = tokenise_double_quote(&current);
             if(result < 0){
-                if(result == -2)
-                    goto quote_continue;   
                 goto quote_error;   
             }
 
@@ -195,8 +196,10 @@ TokenArray* tokenize(char **text_of_input_ptr){
                     array = AddToken(array, TOKEN_CLOSE_BRACKET, start, val_len);
                     break;
                 case'\n':
-                    if(array == NULL && *(current + 1 ) =='\0' ) //начало и конец строки
+                    if(array == NULL && *(current + 1 ) =='\0' ){ //начало и конец строки
+                        config.shell_status = 0;
                         return NULL;
+                    }
                     start = current;
                     val_len =1;
                     array = AddToken(array, TOKEN_NEWLINE, start, val_len);
@@ -214,41 +217,14 @@ TokenArray* tokenize(char **text_of_input_ptr){
         ++current;
         is_skiped = false;
     }
-    
+    config.shell_status = 0;
     return array;
-    quote_continue:
-        // с -с если кавычки закончились на \n то это ошибка
-        if(config.command_str != NULL){
-            goto quote_error; 
-        }
-        tmp_text = read_input(0);
-        free_tokens(array); 
-        if(!tmp_text){ //EOF
-            if(sigint_flag){ //если через ctrl-c то чистим всю комманду
-                sigint_flag = 0 ;
-                return NULL;
-            }
-            errno = 2;
-            config.shell_status = 2;
-            if(config.interactive){
-                write(STDERR_FILENO,"mysh: lexer: unexpected EOF\n",strlen("mysh: lexer: unexpected EOF\n"));
-            }
-            return NULL;
-        }
-        *text_of_input_ptr = merge_input_strings(*text_of_input_ptr , tmp_text);
-        if (*text_of_input_ptr == NULL) {
-            config.shell_status = 2;
-            errno = 2;
-            return NULL;                    // EOF \Ctrl-D 
-        }
-        goto start_of_tokenize;
     quote_error:
-        //если в интерактивном режиме то не падаем
         free_tokens(array);
-        if(config.command_str == NULL){ 
+        if(config.command_str == NULL){ // не -с нужна дочитка 
             config.shell_status = -3;
             return NULL;
-        }else{
+        }else{  //-с не нужна дочитка 
             config.shell_status = 2;
             write(STDERR_FILENO,"mysh: lexer: quote_error\n",strlen("mysh: lexer: quote_error\n"));
             return NULL;
@@ -259,9 +235,9 @@ char *tokenise_comment( char **current, char **start){ //TokenArray *array,int v
     while(*(*current + 1) != '\0' && **current != '\n'){
         ++*current;
     }
-    if(*(*current + 1) == '\0' && **current != '\n'){
-        return NULL;
-    }
+    // if(*(*current + 1) == '\0' && **current != '\n'){
+    //     return NULL;
+    // }
     *start = *current;
     return NULL;
     }
@@ -291,10 +267,6 @@ int tokenise_double_quote(char **current){
             ++*current;
         } 
         ++*current;
-    }
-    // отслеживание именно \\n
-    if(**current == '\n' && *(*current - 1) == '\\'){
-        return -2;
     }
     if(**current != '"'){
         return -1;
@@ -495,6 +467,22 @@ TokenArray* merge_token_arrs(TokenArray *arr1, TokenArray *arr2){
     if(arr1 == NULL || arr2 == NULL ){
         return NULL ;
     }
+    // Убираем /n в конце предыдущего массива если функция только для операций требующих 2 опреанда
+    if (arr1->cur_index >= 1 && arr1->head[arr1->cur_index - 1].type == TOKEN_NEWLINE){
+        if(arr1->cur_index == 1 || ( 
+               arr1->head[arr1->cur_index - 2].type == TOKEN_AND ||
+               arr1->head[arr1->cur_index - 2].type == TOKEN_OR  ||
+               arr1->head[arr1->cur_index - 2].type == TOKEN_PIPE||
+               arr1->head[arr1->cur_index - 2].type == TOKEN_ERROR_PIPE||
+               arr1->head[arr1->cur_index - 2].type == TOKEN_BG  ||   
+               arr1->head[arr1->cur_index - 2].type == TOKEN_SEQ ||
+               arr1->head[arr1->cur_index - 2].type == TOKEN_OPEN_BRACKET
+            )){
+            --arr1->cur_index; //затрем следующим вводом 
+        }else{ //если дописываем () воспринимаем \n как ;
+            arr1->head[arr1->cur_index - 1].type = TOKEN_SEQ; 
+        }
+    }
     // расширяем массив если нужно
     while(arr1->cur_size < arr1->cur_index + arr2->cur_index){
         arr1->cur_size *= 2;
@@ -509,82 +497,7 @@ TokenArray* merge_token_arrs(TokenArray *arr1, TokenArray *arr2){
     free_tokens(arr2);
     return arr1 ;
 }
-// TokenArray* read_rest_tokens(){
-//     *(current - 1) = '\0'; // отступаем на 1 символ и ставим конец всместо \    
-//     tmp_text = read_input(0);
-//     if(!tmp_text){ //EOF или sigint
-//         if(sigint_flag){ //если через ctrl-c то выхoд
-//             sigint_flag = 0;
-//             return NULL;
-//         }
-//         errno = 2;
-//         config.shell_status = 2;
-//         if(config.interactive){
-//             write(STDERR_FILENO,"mysh: lexer: unexpected EOF\n",strlen("mysh: lexer: unexpected EOF\n"));
-//             return NULL;
-//         }
-        
-//         return NULL;
-//     }
-    
-//     *text_of_input_ptr = merge_input_strings(*text_of_input_ptr , tmp_text);
-//     if (*text_of_input_ptr == NULL) {
-//         errno = 2;
-//         config.shell_status = 2;
-//         if(config.interactive){
-//             write(STDERR_FILENO,"mysh: lexer: allocation error\n",strlen("mysh: lexer: allocation error\n"));
-//         }
-//         return NULL;
-//     }
-//     goto start_of_tokenize; // запускаем все заново
 
-// }
-TokenArray* lexer_restart(TokenArray* old_head){
-        char *text_of_input = NULL;
-        TokenArray* head;
-        if(config.interactive)
-            write(STDERR_FILENO,"> ", 2);
-        if(!config.command_str){ // не -c тогда дочитываем
-            do{
-                text_of_input = read_input(0);
-            }
-            while (text_of_input && text_of_input[0] =='\n'); // проверка на несколько \n
-                        
-            
-        }             
-        
-        if (text_of_input == NULL) {
-            if(sigint_flag){ //если через ctrl-c то чистим всю комманду
-                free_tokens(old_head);
-                sigint_flag = 0;
-                return NULL;
-                }
-            config.shell_status = 2;
-            //free_tokens(old_head);
-            write(STDERR_FILENO,"mysh: lexer: unexpected EOF\n",strlen("mysh: lexer: unexpected EOF\n"));
-            return NULL;            
-            
-        }
-        head = tokenize(&text_of_input);
-        if(!head)
-            return NULL;
-        free(text_of_input);
-        // Убираем /n в конце предыдущего массива если функция только для операций требующих 2 опреанда
-        if(old_head->cur_index >= 2 &&(
-           old_head->head[old_head->cur_index - 2].type == TOKEN_AND ||
-           old_head->head[old_head->cur_index - 2].type == TOKEN_OR  ||
-           old_head->head[old_head->cur_index - 2].type == TOKEN_PIPE||
-           old_head->head[old_head->cur_index - 2].type == TOKEN_BG  ||   
-           old_head->head[old_head->cur_index - 2].type == TOKEN_SEQ ||
-           old_head->head[old_head->cur_index - 2].type == TOKEN_OPEN_BRACKET
-        )){
-            --old_head->cur_index; //затрем следующим вводом 
-        }else{ //если дописываем () воспринимаем \n как ;
-           old_head->head[old_head->cur_index - 1].type = TOKEN_SEQ; 
-        }
-        old_head = merge_token_arrs(old_head, head);
-        return old_head;
-}
 TokenArray* lexer_test_mode(){
         char *text_of_input;
         TokenArray* head;
