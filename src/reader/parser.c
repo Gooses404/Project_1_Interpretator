@@ -136,11 +136,10 @@ ASTNode* parse_pipe(TokenArray *tokens){
             tmp->left = node;
             tmp->right = parse_simple(tokens);
             if(tmp->right == NULL){
-               if (parser_errno == 0 && !config.command_str && token_array_pos < tokens->cur_index && tokens->head[token_array_pos].type == TOKEN_NEWLINE) {
+                if (parser_errno == 0 && !config.command_str && token_array_pos < tokens->cur_index && tokens->head[token_array_pos].type == TOKEN_NEWLINE) {
                     parser_errno |= CONTINUE_ERROR;
-                }
-                //Если через -с или в конце стоит не \n (файл кончился) то ставим флаг 
-                else if(parser_errno == 0 && token_array_pos >= tokens->cur_index )
+                }else if(parser_errno == 0 && token_array_pos >= tokens->cur_index )
+                    //Если через -с или в конце стоит не \n (файл кончился) то ставим флаг 
                     parser_errno |= UNEXPECTED_EOF_ERROR;
 
                 //free_ast(node);
@@ -229,7 +228,7 @@ ASTNode* parse_simple(TokenArray *tokens){
                 token_array_pos++; // Чтобы не вызывался unexpected token
                 free_ast(node);
                 return NULL;
-           }else{
+            }else{
                 free_ast(node);
                 return NULL;
            }
@@ -355,7 +354,7 @@ RedirNode* resize_redir_array(RedirNode* redir, int size){
 }
 ArgsArray* create_args_array(){
     ArgsArray* array = (ArgsArray*)malloc(sizeof(ArgsArray));;
-    array->args_arr = (char**)malloc(sizeof(char**) * ARRAY_INITIAL_SIZE); // Начальный размер массива
+    array->args_arr = (char**)malloc(sizeof(char*) * ARRAY_INITIAL_SIZE); // Начальный размер массива
     array->args_count = 0;
     array->args_size = ARRAY_INITIAL_SIZE;
     return array;
@@ -363,7 +362,7 @@ ArgsArray* create_args_array(){
 
 
 char** Resize_args_array(char** args, int size){
-    char** new_arr = (char**)realloc(args, size * sizeof(char**));
+    char** new_arr = (char**)realloc(args, size * sizeof(char*));
     if (new_arr == NULL) {    
         free(args);
         fprintf(stderr, "Memory allocation failed\n");

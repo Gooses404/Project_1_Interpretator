@@ -146,7 +146,6 @@ int execute_command(ASTNode *ast, bool is_bg, char is_in_pipeline){
     //Проверка на втроенную команду
     if(is_buildin(ast->args->args_arr[0])){
         int saved_stdin = -1, saved_stdout = -1, saved_stderr = -1; 
-       
         if(!is_in_pipeline && ast->redir != NULL){
             saved_stdin = dup(STDIN_FILENO);
             saved_stdout = dup(STDOUT_FILENO);
@@ -163,15 +162,14 @@ int execute_command(ASTNode *ast, bool is_bg, char is_in_pipeline){
         if(is_in_pipeline == 2) //ERR PIPE и redir перенаправил STDOUT_FILENO но не STDERR_FILENO
             dup2(STDOUT_FILENO, STDERR_FILENO);
         tmp_status = exec_buildin(ast, is_bg);
-       
-        
+        //проверяем в условии чтобы не перезаписать tmp_status 
         if(!is_in_pipeline && return_std(ast,saved_stdin ,saved_stdout, saved_stderr)){
             tmp_status = 1;
         }
         //для exit специальное значение config.shell_status = -1
         if(config.shell_status == -1){
-            free_ast(root);
             term_alarm();
+            free_ast(root);
             free_jobs_array();
             if(is_bg || is_in_pipeline){//следовательно в дочернем
                 _exit(tmp_status);
@@ -237,7 +235,7 @@ bool is_buildin(const char *cmd){
         strcmp(cmd, "kill") == 0 ||
         strcmp(cmd, "wait") == 0 ||
         strcmp(cmd, "exec") == 0 ||
-        strcmp(cmd, "umask") == 0||
+        strcmp(cmd, "umask") == 0 ||
         strcmp(cmd, "disown") == 0
         ) {
         return true;

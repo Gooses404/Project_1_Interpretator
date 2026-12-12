@@ -26,12 +26,13 @@ int myth_exit(char **argv){
         config.is_stp_jobs_warned = true;
         return -1;
     }
+    // if(config.interactive)
+    //     write(STDOUT_FILENO,"logout\n",7);
+    char *check = NULL;
+    
     if (!argv || !argv[1]) {
         return config.last_status;
     }
-    if(config.interactive)
-        write(STDOUT_FILENO,"logout\n",7);
-    char *check = NULL;
     strtol(argv[1],&check,10);// приводим строку к десятичному числу
 
     if((check && *check != '\0') 
@@ -55,7 +56,7 @@ int myth_cd(char **argv){
         const char *home = getenv("HOME");
         if(!home){
             fprintf(stderr,"mysh: cd: HOME not set\n");
-            return 1;
+            return 1; 
         }
         if(chdir(home) != 0){
             fprintf(stderr,"mysh: cd: HOME %s\n", strerror(errno));
@@ -66,7 +67,7 @@ int myth_cd(char **argv){
     }
     if(argv[2]){
         fprintf(stderr,"mysh: cd: %s: too many arguments\n",argv[2]);
-        return 1;
+        return 2; //поведение bash
     }
     if(chdir(argv[1]) != 0){
         fprintf(stderr, "mysh: cd: %s: %s\n", argv[1], strerror(errno));
@@ -109,16 +110,19 @@ int myth_help(char **argv){
         return 1;
     }
     dict help_topics[] = { // сразу создаем массив ключей и значений (словарь)
-    {"cd",   "cd [dir]    - смена каталога ~ рабочей директории\n"},
-    {"pwd",  "pwd         - вывод текущего каталога\n"},
-    {"echo", "echo [-n][аргументы] - вывод аргументов\n"},
-    {"help", "help [name] - справка по встроенным командам\n"},
-    {"exit", "exit [code] - завершение работы интерпретатора\n"},
-    {"jobs", "jobs        - список заданий\n"},
-    {"fg",   "fg [%n]     - перевод задания на передний план\n"},
-    {"bg",   "bg [%n]     - продолжение остановленного задания в фоне\n"},
-    {"wait", "wait [pid|%n] - ожидание завершения заданий\n"},
-    {"kill", "kill [-s SIG | -SIG] pid - отправка сигнала процессу или заданию\n"},
+    {"cd",     "cd [dir]    - смена каталога ~ рабочей директории\n", 0},
+    {"pwd",    "pwd         - вывод текущего каталога\n", 0},
+    {"echo",   "echo [-n][аргументы] - вывод аргументов\n", 0},
+    {"help",   "help [name] - справка по встроенным командам\n", 0},
+    {"exit",   "exit [code] - завершение работы интерпретатора\n", 0},
+    {"jobs",   "jobs        - список заданий\n", 0},
+    {"fg",     "fg [%n]     - перевод задания на передний план\n", 0},
+    {"bg",     "bg [%n]     - продолжение остановленного задания в фоне\n", 0},
+    {"wait",   "wait [pid|%n] - ожидание завершения заданий\n", 0},
+    {"kill",   "kill [-s SIG |-SIG] pid - отправка сигнала процессу или заданию\n", 0},
+    {"exec",   "exec [cmd [args]]- замена текущего процесса командой\n", 0},
+    {"umask",  "umask [mask]     - вывод или установка маски создания файлов\n", 0},
+    {"disown", "disown [-a | %n] - удаление задания из таблицы оболочки\n", 0},
     };
     int topic_count = (int)(sizeof(help_topics) / sizeof(help_topics[0]));
 

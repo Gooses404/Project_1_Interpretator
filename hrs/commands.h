@@ -9,6 +9,7 @@
 #include <signal.h>
 #include <error.h>
 #include <errno.h>
+#include <termios.h>
 #include <sys/wait.h>
 #include "lexer.h"
 #include "ast.h"
@@ -55,6 +56,7 @@ int decode_status(int raw_status);
 char* Resize_char(char* input, int size);
 
 char* read_input(int fd);
+char* read_input_line(int fd);
 char *merge_input_strings(char *s1, char *s2 );
 TokenArray* tokenize_cycle(char **text_of_input_ptr);
 ASTNode* parse_cycle(TokenArray **head_ptr);

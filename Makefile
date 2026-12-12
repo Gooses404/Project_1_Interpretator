@@ -7,6 +7,7 @@ SRCS = src/main.c \
        src/commands.c \
        src/reader/lexer.c \
        src/reader/parser.c \
+       src/reader/editor.c \
        src/executor.c \
        src/signals.c \
        src/commands_list/buildin.c \

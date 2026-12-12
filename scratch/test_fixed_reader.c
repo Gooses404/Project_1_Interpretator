@@ -21,7 +21,7 @@ char* Resize_char(char* input, int size){
     return new_input;
 }
 
-char* read_input(int fd){
+char* read_input_line(int fd){
     int bytes_read = 0 ; 
     int size_of_text_of_input = SIZE_OF_TEXT_OF_INPUT;
     char *text_of_input = malloc(size_of_text_of_input * sizeof(char));          
@@ -91,7 +91,7 @@ out_of_loop:
 }
 
 void reader_test_mode() {
-    char *text_of_input = read_input(0);
+    char *text_of_input = read_input_line(0);
     if (text_of_input == NULL) {
         printf("EOF reached, exiting\n");
         exit(0);

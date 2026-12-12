@@ -2,6 +2,7 @@
 #include "commands.h"
 #include "lexer.h"
 #include "parser.h"
+#include "editor.h"
 char* Resize_char(char* input, int size){
     char* new_input = (char*)realloc(input, size * sizeof(char));
     if (new_input == NULL) {    
@@ -11,12 +12,18 @@ char* Resize_char(char* input, int size){
     }
     return new_input;
 }
-
+char* read_input(int fd){
+    if(config.interactive){ //Только из STDIN
+        return read_interactive_line();
+    }else{
+        return read_input_line(fd);
+    }
+}
 
 char buf[SIZE_OF_BUF];
 int buf_pos = 0;
 ssize_t res = 0;
-char* read_input(int fd){
+char* read_input_line(int fd){
     int bytes_read = 0 ; 
     int size_of_text_of_input = SIZE_OF_TEXT_OF_INPUT;
     char *text_of_input = malloc(size_of_text_of_input * sizeof(char));          
@@ -33,7 +40,7 @@ char* read_input(int fd){
         }
         
         if(res == -1 ){
-            if (errno == EINTR ) {
+            if (errno == EINTR ){
                 if(sigint_flag){ //если через ctrl-c то чистим всю комманду и выходим 
                     free(text_of_input);
                     //sigint_flag = 0 ;
@@ -58,7 +65,7 @@ char* read_input(int fd){
         // buf pos всегда на следующем к концу цикла
         while(buf_pos < res){
             // проверка размера
-            if(bytes_read >= size_of_text_of_input - 3){ // /\n\0
+            if(bytes_read >= size_of_text_of_input - 2){ // /\n\0
                 size_of_text_of_input *= 2;
                 text_of_input = Resize_char(text_of_input, size_of_text_of_input);
             }
@@ -103,9 +110,6 @@ void reader_test_mode() {
     free(text_of_input);
 }
 
-// void myth_print_error(int errnum){
-//     fprintf(stderr, "mysh: executor: Unknown AST node type: %d\n");
-//}
 // расшифровка возврата
 int decode_status(int raw_status){
     if (WIFEXITED(raw_status)) {

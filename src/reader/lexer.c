@@ -36,7 +36,7 @@ TokenArray* tokenize(char **text_of_input_ptr){
     TokenArray * array = NULL; 
     StateType state = NORMAL;
     
-    int val_len = 0;
+    long val_len = 0; //разность указателей long
     bool is_skiped = false;
     int result;
     while(*current != '\0'){
@@ -128,7 +128,7 @@ TokenArray* tokenize(char **text_of_input_ptr){
                         array = AddToken(array, TOKEN_ERROR_PIPE, start, val_len);
                         ++current;
                     }
-                     else {
+                    else {
                         val_len =1;
                         array = AddToken(array, TOKEN_PIPE, start, val_len);
 
@@ -423,8 +423,8 @@ char *strncpy_no_quotes( const char *old_value,  int old_value_length) {
                     case IN_DOUBLE_QUOTE:
                         state = NORMAL;
                         continue;
-                    case IN_SINGLE_QUOTE:
-                        break;    
+                    // case IN_SINGLE_QUOTE:
+                    //     break;    
                     default:
                         break;
                 }
@@ -437,8 +437,8 @@ char *strncpy_no_quotes( const char *old_value,  int old_value_length) {
                     case IN_SINGLE_QUOTE:
                         state = NORMAL;
                         continue;
-                    case IN_DOUBLE_QUOTE:
-                        break;
+                    // case IN_DOUBLE_QUOTE:
+                    //     break;
                     default:
                         break;
                 }

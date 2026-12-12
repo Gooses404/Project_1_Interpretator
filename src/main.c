@@ -37,8 +37,9 @@ int main(int argc, char* argv[]) {
     ASTNode *root = NULL;
     char *text_of_input ;
     int res;
-
-    init_shell_signals();
+    if(!config.dump_ast && !config.dump_tokens){
+        init_shell_signals();
+    }
     while(1){    
         if(wait_flag)
             child_catcher();
@@ -46,6 +47,7 @@ int main(int argc, char* argv[]) {
         if(config.interactive){
             write(STDERR_FILENO,"mysh",4);
             if (getcwd(dir, sizeof(dir)) != NULL) {
+                write(STDERR_FILENO,":",1);
                 write(STDERR_FILENO,dir, strlen(dir));
             }
             write(STDERR_FILENO,"$ ", 2);
