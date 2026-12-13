@@ -51,6 +51,10 @@ int AddSTPJob(pid_t pgit, pid_t *pr_pids , int pr_count, ASTNode *ast);
 
 int RemoveJob(int id);
 
+void PrintAddJobMsg(int id);
+void PrintSTPJobMsg(int id);
+void PrintDoneJobMsg(int id);
+
 int SetJobStatus(int id,int pr_status);
 int SetJobPrState(int id, pid_t pr_pid,ProccesState pr_state);
 int SetJobPrStatus(int id, pid_t pr_pid,int pr_status);
@@ -65,6 +69,8 @@ int GetStateWithId(int id);
 int GetJobsCount();
 int RunningJobCount();
 int StoppedJobCount();
+int DonePrJobsCount(int id);
+
 
 int FindJobWithPid(pid_t pr_pid);
 int FindJobBySpec(const char *spec);

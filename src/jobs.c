@@ -68,10 +68,6 @@ int AddJob(pid_t pgit, pid_t *pr_pids, int pr_count, char* command){
     for(int i = 0 ; i < pr_count ; ++i){
         new_job->processes = AddJobProcess(new_job->processes ,pr_pids[i]);
     }
-    if(config.interactive){
-        fprintf(stdout,"\n[%d] %d\n",id,pgit);
-        fflush(stdout);
-    }
     return id;
 }
 
@@ -106,19 +102,6 @@ int RemoveJob(int id){
     }
 
     Job *job = &Table->head[id - 1];
-    if(config.interactive && job->state == DONE){
-        fprintf(stdout,"[%d]",id);
-            fflush(stdout);
-            if(id == prev_job_id ){
-                write(STDOUT_FILENO,"-",1);
-            }else if(id == current_job_id){
-                write(STDOUT_FILENO,"+",1);
-            }else{
-                write(STDOUT_FILENO," ",1);
-            }
-        fprintf(stdout,"  Done                        %s\n",job->command);
-        fflush(stdout);
-    }
     int status = job->status;
     free(job->command);
     free_jobprocess_array(job->processes);
@@ -283,7 +266,7 @@ Job *get_job_by_id(int id){
     }
     return &Table->head[id - 1];
 }
-//-1 при ошибке
+//-1 при ошибке либо не существует
 pid_t GetPgitWithId(int id){
     Job *job = get_job_by_id(id);
     if(!job){
@@ -436,6 +419,58 @@ int StoppedJobCount(){
     }
     return n;
 }
+//количество закоченных процессов работы 
+int DonePrJobsCount(int id){
+    Job *job = get_job_by_id(id);
+    if(!job || !job->processes || !job->processes->head){
+        return 0;
+    }
+    int n = 0;
+    for(int i = 0; i < job->processes->cur_index; ++i){
+        if(job->processes->head[i].state == DONE){
+            n++;
+        }
+    }
+    return n;
+}
+
+static void print_job_status_line(int id, const char *leading_nl, const char *status_col, const char *command){
+    char sign = ' ';
+    if(id == prev_job_id){
+        sign = '-';
+    }else if(id == current_job_id){
+        sign = '+';
+    }
+    fprintf(stdout, "%s[%d]%c  %-28s%s\n",
+            leading_nl, id, sign, status_col, command ? command : "");
+    fflush(stdout);
+}
+
+void PrintAddJobMsg(int id){
+    Job *job = get_job_by_id(id);
+    if(!config.interactive || !job){
+        return;
+    }
+    fprintf(stdout, "\n[%d] %d\n", id, job->pgid);
+    fflush(stdout);
+}
+
+void PrintSTPJobMsg(int id){
+    Job *job = get_job_by_id(id);
+    if(!config.interactive || !job || job->state != STOPPED){
+        return;
+    }
+    print_job_status_line(id, "\n", "Stopped", job->command);
+}
+
+void PrintDoneJobMsg(int id){
+    Job *job = get_job_by_id(id);
+    if(!config.interactive || !job || job->state != DONE){
+        return;
+    }
+    print_job_status_line(id, "", "Done", job->command);
+}
+
 //рассылать живым заданиям SIGHUP и SIGCONT остановленным
 void term_alarm(){
     if(!Table || !Table->head || !config.interactive || config.in_subshell){

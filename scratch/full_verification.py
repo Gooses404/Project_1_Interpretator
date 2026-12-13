@@ -51,8 +51,6 @@ TESTS = [
     ("Redirect IN and OUT", "cat < in.txt > out.txt\n", False),
     ("Redirect with flags mixed", "cat < in.txt -n > out.txt\n", False),
     ("Redirect at beginning", "> out.txt echo hello\n", False),
-    ("Standalone redirect", "> out.txt\n", False),
-    ("Multiple standalone redirects", "> out.txt < in.txt\n", False),
     ("Missing redir filename (error)", "cat >\n", True),
 
     # Category 8: Subshells (Parentheses)

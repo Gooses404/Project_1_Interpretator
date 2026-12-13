@@ -163,28 +163,72 @@ int myth_fg(char **argv){
     if (!argv || !argv[0]) {
         return 1;
     }
+    if (wait_flag)
+        child_catcher();
     int id = FindJobBySpec(argv[1]);
-    pid_t pr_pgid = GetPgitWithId(id);
-    if(pr_pgid < 0){
-        fprintf(stderr, "mysh: fg: %d: no such job\n", id);
+    pid_t tmp_pid = 0, pr_pgid = GetPgitWithId(id);
+    if(id <= 0 || pr_pgid <= 0){
+        fprintf(stderr, "mysh: fg: %s: no such job\n", argv[1] ? argv[1] : "current");
         return 1;
     }
+    JobProcessArr* processes = GetProcessesWithId(id);
+    if(!processes || !processes->head || processes->cur_index <= 0){
+        fprintf(stderr, "mysh: fg: %s: no such job\n", argv[1] ? argv[1] : "current");
+        return 1;
+    }
+
+    //выставляем вручную каждому живому процессу статус RUNNING и считаем сколько ждать
+    int n = 0;
+    for(int i = 0; i < processes->cur_index; i++){
+        if(processes->head[i].state != DONE){
+            processes->head[i].state = RUNNING;
+            ++n;
+        }
+    }
+    UpdateJobStatus(id);
+
+    const char *cmd = GetCommandWithId(id);
+    fprintf(stdout, "%s\n", cmd ? cmd : "");
+    fflush(stdout);
+
     tcsetpgrp(config.tty, pr_pgid);
     kill(-pr_pgid, SIGCONT); // продолжаем процесс
-    SetJobStatus(id,RUNNING);
-    fprintf(stdout,"%s\n", GetCommandWithId(id));
-    fflush(stdout);
-    int tmp_status = decode_wait(-pr_pgid);
+
+    int tmp_status = 0, raw_status = 0;
+    for(int i = 0; i < n; i++){
+        raw_status = 0;
+        tmp_pid = waitpid(-pr_pgid, &raw_status, WUNTRACED);
+        while(tmp_pid < 0 && errno == EINTR){
+            raw_status = 0;
+            tmp_pid = waitpid(-pr_pgid, &raw_status, WUNTRACED);
+        }
+        if(tmp_pid <= 0){
+            break;
+        }
+        int st = decode_status(raw_status);
+        if(WIFSTOPPED(raw_status)){
+            SetJobPrState(id, tmp_pid, STOPPED);
+            SetJobPrStatus(id, tmp_pid, st);
+            tmp_status = st;
+            config.shell_status = -2;
+        }else{
+            SetJobPrState(id, tmp_pid, DONE);
+            SetJobPrStatus(id, tmp_pid, st);
+        }
+    }
     tcsetpgrp(config.tty, getpgrp());//возвращаем терминал
-    if(config.shell_status == -2){
-        SetJobStatus(id,STOPPED);
-        SetCurJob(id);        
+
+    UpdateJobStatus(id);
+    if(config.shell_status == -2 || GetStateWithId(id) == STOPPED){
+        SetCurJob(id);
         config.shell_status = 0;
-        return 0;
-    }   
+        PrintSTPJobMsg(id);
+        return (tmp_status > 0) ? tmp_status : (128 + SIGTSTP);
+    }
+
+    int status = GetStatusWithId(id);
     RemoveJob(id);
-    
-    return tmp_status;
+    return (status >= 0) ? status : 0;
 }
 //Может выполняться только при config.interactive == true и config.in_subshell == false
 int myth_bg(char **argv){
@@ -262,17 +306,38 @@ int myth_kill(char **argv){
         if (argv[i][0] == '%') {
             int id = FindJobBySpec(argv[i]);
             pid_t pgid = GetPgitWithId(id);
-            if (pgid <= 0) {
+            if (id <= 0 || pgid <= 0) {
                 write(STDERR_FILENO, "mysh: kill: ", 12);
                 write(STDERR_FILENO, argv[i], strlen(argv[i]));
                 write(STDERR_FILENO, ": no such job\n", 14);
                 ret = 1;
                 continue;
             }
-            if (kill(-pgid, sig) != 0) {
-                fprintf(stderr, "mysh: kill: (%d) - %s\n", (int)-pgid, strerror(errno));
-                fflush(stderr);
-                ret = 1;
+            if (config.interactive && !config.in_subshell) {
+                if (kill(-pgid, sig) != 0) {
+                    fprintf(stderr, "mysh: kill: (%d) - %s\n", (int)-pgid, strerror(errno));
+                    fflush(stderr);
+                    ret = 1;
+                }
+            } else {
+                JobProcessArr *procs = GetProcessesWithId(id);
+                if (!procs || !procs->head) {
+                    write(STDERR_FILENO, "mysh: kill: ", 12);
+                    write(STDERR_FILENO, argv[i], strlen(argv[i]));
+                    write(STDERR_FILENO, ": no such job\n", 14);
+                    ret = 1;
+                    continue;
+                }
+                for (int j = 0; j < procs->cur_index; ++j) {
+                    if (procs->head[j].state != DONE && procs->head[j].pid > 0) {
+                        if (kill(procs->head[j].pid, sig) != 0) {
+                            fprintf(stderr, "mysh: kill: (%d) - %s\n",
+                                    (int)procs->head[j].pid, strerror(errno));
+                            fflush(stderr);
+                            ret = 1;
+                        }
+                    }
+                }
             }
         } else {
             char *endptr = NULL;
@@ -326,6 +391,7 @@ int myth_wait(char **argv){
                 }
                 SetJobPrStatus(id, pr_pid, st);
                 if (UpdateJobStatus(id) == DONE) {
+                    PrintDoneJobMsg(id);
                     RemoveJob(id);
                 }
             }
@@ -381,6 +447,7 @@ int myth_wait(char **argv){
             //  Сохраняем status процесса до RemoveJob, так как RemoveJob очищает запись 
             int status = GetStatusWithId(id);
             if (GetStateWithId(id) == DONE) {
+                PrintDoneJobMsg(id);
                 RemoveJob(id);
             }
             last_status = (status >= 0) ? status : 0;
@@ -433,6 +500,7 @@ int myth_wait(char **argv){
                 SetJobPrState(id, p, WIFSTOPPED(raw_status) ? STOPPED : DONE);
                 SetJobPrStatus(id, p, st);
                 if (UpdateJobStatus(id) == DONE) {
+                    PrintDoneJobMsg(id);
                     RemoveJob(id);
                 }
             }
@@ -443,6 +511,7 @@ int myth_wait(char **argv){
 }
 
 int myth_exec(char **argv){
+    config.shell_status = -5; //не сбрасываем перенапраления
     if(!argv || !argv[0]){
         return 1;
     }
@@ -452,7 +521,9 @@ int myth_exec(char **argv){
 
     reset_child_signals();
     execvp(argv[1], &argv[1]);
-
+    config.shell_status = 0; //сбрасываем перенаправления
+    if(!config.interactive)
+        config.shell_status = -1; //выходим если неинтерактивный
     int err = errno;
     init_shell_signals();
     fprintf(stderr, "mysh: exec: %s: %s\n", argv[1], strerror(err));
@@ -469,7 +540,7 @@ int myth_umask(char **argv){
     if(!argv[1]){
         mode_t mask = umask(0);
         umask(mask);
-        fprintf(stdout, "%04o\n", (unsigned int)mask);
+        fprintf(stdout, "%04o\n",mask); //4-значный восьмеричный вид
         fflush(stdout);
         return 0;
     }
@@ -502,6 +573,7 @@ int myth_disown(char **argv){
             fprintf(stderr, "mysh: disown: current: no such job\n");
             return 1;
         }
+        PrintDoneJobMsg(id);
         RemoveJob(id);
         return 0;
     }
@@ -511,8 +583,9 @@ int myth_disown(char **argv){
             fprintf(stderr, "mysh: disown: too many arguments\n");
             return 1;
         }
-        for(int id = GetJobsCount(); id >= 1; --id){
+        for(int id = GetJobsCount(); id >= 1; --id){ 
             if(GetPgitWithId(id) > 0){
+                PrintDoneJobMsg(id);
                 RemoveJob(id);
             }
         }
@@ -527,6 +600,7 @@ int myth_disown(char **argv){
             ret = 1;
             continue;
         }
+        PrintDoneJobMsg(id);
         RemoveJob(id);
     }
     return ret;

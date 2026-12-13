@@ -93,17 +93,18 @@ char *read_interactive_line(){
             }
             if(pos == bytes_read){
                 write(STDERR_FILENO, "\b \b", 3); //стираем \b старый символ и затираем пробелом
+                pos--; 
             }else{//внутри слова
                 memmove(text_of_input + pos - 1, text_of_input + pos, bytes_read - pos);   
+                pos--; 
                 write(STDERR_FILENO, "\x1b[D", 3);
-                write(STDERR_FILENO, text_of_input + pos, bytes_read - pos - 1 );
+                write(STDERR_FILENO, text_of_input + pos, bytes_read - pos);
                 write(STDERR_FILENO, "\x1b[K", 3);
-                for(int i = 0;i < bytes_read - pos - 1 ;++i)
+                for(int i = 0;i < bytes_read - pos;++i)
                     write(STDERR_FILENO, "\x1b[D", 3);
                 
             }
 
-            pos--; 
             bytes_read--;
         }else if(ltr == 27){
             res = handle_escape_ltr(&pos,bytes_read);
@@ -111,13 +112,13 @@ char *read_interactive_line(){
                 goto read_err;
       
         }else if (ltr == '\n' || ltr == '\r'){
-            write(STDERR_FILENO,&ltr,1);
+            write(STDERR_FILENO,"\n",1);
             text_of_input[bytes_read++] = '\n';
             goto out_of_loop;
       
         }else if(32 <= ltr && ltr <= 126){ //обычный символ
             if(pos < bytes_read){//внутри слова
-                memmove(text_of_input + pos + 1, text_of_input + pos, bytes_read - pos - 1);
+                memmove(text_of_input + pos + 1, text_of_input + pos, bytes_read - pos );
                 text_of_input[pos] = ltr;
                 bytes_read++;
                 write(STDERR_FILENO, text_of_input + pos, bytes_read - pos); 

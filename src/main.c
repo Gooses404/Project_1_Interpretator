@@ -37,7 +37,7 @@ int main(int argc, char* argv[]) {
     ASTNode *root = NULL;
     char *text_of_input ;
     int res;
-    if(!config.dump_ast && !config.dump_tokens){
+    if(!(config.dump_ast || config.dump_tokens)){
         init_shell_signals();
     }
     while(1){    

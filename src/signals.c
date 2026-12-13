@@ -65,6 +65,7 @@ int child_catcher(){
         }
         SetJobPrStatus(id,tmp,decode_status(raw_status));
         if(UpdateJobStatus(id) == DONE){
+            PrintDoneJobMsg(id);
             RemoveJob(id);
         }
     }

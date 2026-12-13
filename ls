@@ -1,2 +1,2 @@
-echo 22
-echo 23
+]633;D;0]633;P;Cwd=/mnt/c/Users/danik/VMfolder/Project_1_Interpretator]633;E;pwd;6c6378ff-2d82-467f-823e-f05e7f30497f]633;C/mnt/c/Users/danik/VMfolder/Project_1_Interpretator
+]633;D;0]633;P;Cwd=/mnt/c/Users/danik/VMfolder/Project_1_Interpretator]633;E;exit;6c6378ff-2d82-467f-823e-f05e7f30497f]633;C

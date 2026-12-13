@@ -50,12 +50,10 @@ TokenArray* tokenize(char **text_of_input_ptr){
                 if(*(current + 1) == '\0'){         //строка получена через read_input 
                     *(current - 1) = '\0';          //замена \ на \0
 
-                    if(config.command_str){         //-c и закончилось
-                        if(*start > *(current - 2)){  // граничный случай если это в самом начале
-                            config.shell_status = 0;
-                            return NULL;
-                        }
-                        *(current) = *(current - 2);   //ставим current на последний пред\0                      
+                    if(config.command_str){         //-c \\n и закончилось
+                        free_tokens(array); // Будем токенезировать заново в любом случае
+                        goto start_of_tokenize; // запускаем все заново
+                                              
                     }else{
                         free_tokens(array); // Будем токенезировать заново в любом случае
                         config.shell_status = -3;
